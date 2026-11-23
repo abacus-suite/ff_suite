@@ -33,8 +33,11 @@ class FieldForceFieldTargetsApi(http.Controller):
         month = _month_start(employee, data.get('month'))
         bottles = int(data.get('bottles') or 0)
         outlets = int(data.get('outlets') or 0)
-        if bottles <= 0 or outlets <= 0:
-            raise ApiError('Enter the number of bottles and of outlets.', 400, 'invalid')
+        # A split may leave a figure at zero (a week with no outlets), but a target needs at least one.
+        if bottles < 0 or outlets < 0 or (bottles == 0 and outlets == 0):
+            raise ApiError('Enter the number of bottles or of outlets.', 400, 'invalid')
+        if period == 'week' and week not in (1, 2, 3, 4):
+            raise ApiError('A weekly target needs a week from 1 to 4.', 400, 'invalid')
         Target = request.env['ff.field.target'].sudo()
         made = 0
         for person in people:

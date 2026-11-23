@@ -12,6 +12,17 @@ STATES = [
 ]
 PRIORITIES = [('0', 'Normal'), ('1', 'High'), ('2', 'Urgent')]
 
+# What the task is: the same codes as the field tasks, so a finished field task can close the assigned one.
+CATEGORIES = [
+    ('client_visit', 'Client Visit'), ('new_lead', 'New Lead'), ('lead_follow_up', 'New Lead Follow Up'),
+    ('new_po', 'New PO'), ('collect_payment', 'Collect Payment'), ('adhoc', 'Adhoc Task'),
+    ('sample_collection', 'Sample Collection'), ('marketing_supply', 'Marketing Material Supply'),
+    ('events', 'Events'),
+]
+# Done at one outlet, so the client is compulsory.
+OUTLET_CATEGORIES = {'client_visit', 'lead_follow_up', 'new_po', 'collect_payment', 'sample_collection',
+                     'marketing_supply'}
+
 
 class FfTask(models.Model):
     _name = 'ff.task'
@@ -29,6 +40,11 @@ class FfTask(models.Model):
                                  help='Where the task is done, when it is at a customer.')
     date_deadline = fields.Date(string='Due', index=True, tracking=True)
     priority = fields.Selection(PRIORITIES, default='0', tracking=True)
+    category = fields.Selection(CATEGORIES, tracking=True, index=True,
+                                help='The kind of field task this is: finishing that task in the app closes this one.')
+    field_log_id = fields.Integer(string='Field Task', readonly=True, copy=False,
+                                  help='The field task (task log) that finished this task.')
+    client_uuid = fields.Char(index=True, copy=False)
     state = fields.Selection(STATES, default='todo', required=True, index=True, tracking=True)
     assigned_by_id = fields.Many2one('res.users', default=lambda self: self.env.user, readonly=True)
     assigned_by_employee_id = fields.Many2one('hr.employee', string='Assigned By (App)', readonly=True)
@@ -109,7 +125,9 @@ class FfTask(models.Model):
     def ff_for_employee(self, employee, scope='mine', states=None):
         domain = [('employee_id', '=', employee.id)]
         if scope == 'team':
-            domain = [('employee_id', 'in', employee._ff_subordinates().ids)]
+            # "Tasks assigned by me": what this person gave to the others (not what was given to them).
+            domain = [('employee_id', '!=', employee.id), '|', ('assigned_by_employee_id', '=', employee.id),
+                      '&', ('assigned_by_employee_id', '=', False), ('assigned_by_id', '=', employee.user_id.id or 0)]
         if states:
             domain.append(('state', 'in', states))
         return self.sudo().search(domain, limit=200)
@@ -159,10 +177,26 @@ class FfTask(models.Model):
         assignee = self.env['hr.employee'].sudo().browse(int(data.get('employee_id') or 0)).exists()
         if not assignee or assignee not in (team | manager):
             raise UserError(self.env._('You can only give tasks to your team.'))
-        if not (data.get('name') or '').strip():
+        category = data.get('category') or False
+        if category and category not in dict(CATEGORIES):
+            raise UserError(self.env._('Unknown task category.'))
+        label = dict(CATEGORIES).get(category)
+        name = (data.get('name') or '').strip() or label
+        if not name:
             raise UserError(self.env._('Give the task a title.'))
+        if category in OUTLET_CATEGORIES and not data.get('partner_id'):
+            raise UserError(self.env._('Choose the client for a %s task.', label))
+        if category == 'adhoc' and not (data.get('description') or '').strip():
+            raise UserError(self.env._('A description is compulsory for an Adhoc Task.'))
+        uuid = data.get('uuid') or False
+        if uuid:
+            existing = self.sudo().search([('client_uuid', '=', uuid)], limit=1)
+            if existing:
+                return existing
         vals = {
-            'name': data['name'].strip(),
+            'name': name,
+            'category': category,
+            'client_uuid': uuid,
             'description': data.get('description') or False,
             'employee_id': assignee.id,
             'date_deadline': data.get('date_deadline') or False,

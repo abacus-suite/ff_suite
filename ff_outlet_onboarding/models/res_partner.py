@@ -58,6 +58,10 @@ class ResPartner(models.Model):
                                 help='Off for an outlet with no GST: then no GSTIN is asked for.')
     ff_swiggy_zomato = fields.Boolean(string='Swiggy / Zomato Outlet')
     ff_swiggy_zomato_id = fields.Char(string='Swiggy ID / Zomato ID')
+    # Onboarded in the app but not yet accepted by the manager: the contact stays a New Lead until then.
+    ff_onboard_pending = fields.Boolean(string='Onboarding Waiting for Acceptance', copy=False, index=True)
+    ff_onboard_category_id = fields.Many2one('ff.contact.category', string='Onboarded As', copy=False,
+                                             help='The category (outlet or distributor) it becomes once the manager accepts.')
     ff_swiggy = fields.Boolean(string='On Swiggy')
     ff_swiggy_id = fields.Char(string='Swiggy ID')
     ff_zomato = fields.Boolean(string='On Zomato')
@@ -518,16 +522,86 @@ class ResPartner(models.Model):
             if chosen and chosen <= fields.Date.context_today(self):
                 values['ff_onboarded_date'] = chosen
         # Checked before anything is saved, on what the contact would be.
+        previous_category = partner.ff_category_id
         partner.write(dict(values, ff_category_id=category.id))
         missing = partner.ff_onboard_missing(kind)
         if missing:
             raise ValidationError(self.env._('Still needed: %s.', ', '.join(missing)))
+        if self._ff_onboard_needs_review(employee):
+            # Everything is saved, but the contact stays a New Lead until the manager accepts it.
+            partner.write({'ff_category_id': previous_category.id or False, 'ff_onboard_category_id': category.id,
+                           'ff_onboard_pending': True, 'ff_approval_state': 'pending'})
+            partner._ff_notify_onboard_review(employee, kind)
+            return partner
         partner._ff_set_status('onboarded')
         today = partner.ff_onboarded_date or fields.Date.context_today(self)
         partner.write({'ff_onboarded_date': today})
         if 'outlet_onboard_date' in partner._fields:
             partner.outlet_onboard_date = today
         return partner
+
+
+    # ------------------------------------------------------------------
+    # The manager accepts an onboarding
+    # ------------------------------------------------------------------
+    @api.model
+    def _ff_onboard_needs_review(self, employee):
+        """An onboarding by someone with a manager waits for that manager (switch off with the System Parameter
+        ``ff_base.onboard_review`` = 0)."""
+        switch = (self.env['ir.config_parameter'].sudo().get_param('ff_base.onboard_review') or '1').strip().lower()
+        return switch not in ('0', 'false', 'no', 'off') and bool(employee.sudo().parent_id)
+
+    def _ff_notify_onboard_review(self, employee, kind):
+        manager = employee.sudo().parent_id
+        if manager and 'ff.notification' in self.env:
+            for partner in self:
+                self.env['ff.notification'].sudo().ff_push(
+                    title=self.env._('Outlet to Review'),
+                    body=self.env._('%(who)s onboarded %(name)s as %(kind)s. Accept it to make it onboarded.',
+                                    who=employee.name, name=partner.name, kind=kind),
+                    kind='approval', employee=manager, record=partner)
+
+    def _ff_decide(self, approve):
+        waiting = self.filtered('ff_onboard_pending')
+        result = super()._ff_decide(approve)
+        for partner in waiting.sudo():
+            if approve and partner.ff_onboard_category_id:
+                # Accepted: now it is an outlet (or distributor), onboarded.
+                partner.write({'ff_category_id': partner.ff_onboard_category_id.id, 'ff_onboard_pending': False})
+                partner._ff_set_status('onboarded')
+                today = partner.ff_onboarded_date or fields.Date.context_today(self)
+                partner.write({'ff_onboarded_date': today})
+                if 'outlet_onboard_date' in partner._fields:
+                    partner.outlet_onboard_date = today
+            else:
+                # Not accepted: it stays the lead it was.
+                partner.write({'ff_onboard_pending': False})
+        return result
+
+    def ff_approval_payload(self):
+        """The contact as the manager reviews it before accepting: who sent it and everything it was onboarded with."""
+        self.ensure_one()
+        p = self.sudo()
+        names = lambda recs: ', '.join(recs.mapped('name')) or None  # noqa: E731
+        return {
+            'status_label': 'New Lead - waiting for acceptance' if p.ff_onboard_pending else (p.ff_status or None),
+            'category': p.ff_onboard_category_id.name or p.ff_category_id.name or None,
+            'category_type': p.ff_onboard_category_id.category_type or p.ff_category_type or None,
+            'gstin': p.vat or None,
+            'region': names(p.ff_team_ids) if 'ff_team_ids' in p._fields else None,
+            'district': p.ff_district_id.name or None,
+            'territory': p.ff_territory_id.name if 'ff_territory_id' in p._fields and p.ff_territory_id else None,
+            'distributor': p.ff_distributor_id.name or None,
+            'mrp_category': p.ff_mrp_id.name or None,
+            'scheme': p.ff_scheme_id.name or None,
+            'margin': p.ff_margin or None,
+            'swiggy': bool(p.ff_swiggy), 'zomato': bool(p.ff_zomato),
+            'onboarded_date': p.ff_onboarded_date.isoformat() if p.ff_onboarded_date else None,
+            'address': p.ff_billing_address or ', '.join(x for x in (p.street, p.street2, p.city, p.zip) if x) or None,
+            'phone': p.phone or p.mobile or p.ff_poc_phone or None,
+            'lat': p.partner_latitude or None, 'lng': p.partner_longitude or None,
+            'photos': p.ff_photo_count if 'ff_photo_count' in p._fields else None,
+        }
 
 
 class FfPartnerTermsHistory(models.Model):

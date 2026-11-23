@@ -31,6 +31,8 @@ def claim_data(claim, employee=None):
         'approved_amount': claim.approved_amount if claim.state in ('approved', 'partial', 'rejected') else None,
         'currency': claim.currency_id.name,
         'note': claim.note or None,
+        'description': claim.note or None,
+        'submitted_at': to_iso(claim.sent_at or claim.create_date),
         'contact': ref(claim.partner_id),
         'visit_id': claim.visit_id.id or None,
         'receipt_count': claim.receipt_count,

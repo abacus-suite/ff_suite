@@ -8,6 +8,7 @@ from odoo.http import request
 from odoo.addons.ff_base.tools import to_iso
 
 from .common import ApiError, api_route, attendance_data, note_rejection, ok, ref, regularisation_data
+from .manager_helpers import is_merchandiser
 from .field_data import client_data, plan_data, visit_data
 
 MAX_TIMELINE_POINTS = 1500
@@ -60,7 +61,9 @@ class FieldForceTeamApi(http.Controller):
         team = _team(employee)
         return ok({
             'can_team': bool(team),
-            'members': [dict(ref(member), code=member.ff_employee_code or None, team=ref(member.ff_team_id))
+            'members': [dict(ref(member), employee_id=member.id, code=member.ff_employee_code or None,
+                             team=ref(member.ff_team_id), job=member.job_title or None,
+                             is_merchandiser=is_merchandiser(member))
                         for member in team.sorted('name')],
         })
 
@@ -327,7 +330,9 @@ class FieldForceTeamApi(http.Controller):
         return ok({
             'regularisation': [regularisation_data(r) for r in regularisations],
             'clients': [dict(client_data(c), added_by=ref(c.ff_created_by_employee_id),
-                             added_at=to_iso(c.create_date)) for c in clients],
+                             added_at=to_iso(c.create_date),
+                             **(c.ff_approval_payload() if hasattr(c, 'ff_approval_payload') else {}))
+                        for c in clients],
         })
 
     @api_route('/api/v1/approvals/regularisation/<int:record_id>/<string:decision>',

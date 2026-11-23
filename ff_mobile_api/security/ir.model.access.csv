@@ -1,3 +1,5 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_ff_api_receipt_system,ff.api.receipt system,model_ff_api_receipt,base.group_system,1,0,0,1
 access_ff_reject_reason_system,ff.reject.reason system,model_ff_reject_reason,base.group_system,1,1,1,1
+access_ff_approval_review_manager,ff.approval.review manager,model_ff_approval_review,ff_base.group_ff_manager,1,1,1,0
+access_ff_approval_review_admin,ff.approval.review admin,model_ff_approval_review,base.group_system,1,1,1,1

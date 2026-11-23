@@ -8,6 +8,7 @@ from odoo.addons.ff_base.tools import to_iso
 
 from .clients import client_domain
 from .common import api_route, ok, ref
+from .manager_helpers import latest_phone, work_alerts
 from .team_dashboard import _span
 
 
@@ -67,8 +68,8 @@ class FieldForceTeamHomeApi(http.Controller):
                 last_out[a.employee_id.id] = a.check_out
 
         def person(p, extra=None):
-            row = {'id': p.id, 'name': p.name, 'job': p.job_title or p.ff_designation_id.name or None,
-                   'phone': p.mobile_phone or p.work_phone or None}
+            row = {'id': p.id, 'employee_id': p.id, 'name': p.name, 'job': p.job_title or p.ff_designation_id.name or None,
+                   'phone': p.mobile_phone or p.work_phone or None, 'latest_phone': latest_phone(p)}
             row.update(extra or {})
             return row
 
@@ -84,7 +85,8 @@ class FieldForceTeamHomeApi(http.Controller):
                                 'place': getattr(first_in[p.id], 'ff_in_address', None) or None})
                      for p in team if p.id in late],
             'absent': [person(p) for p in absent],
-            'leave': [person(p) for p in team if p.id in on_leave],
+            # Someone on approved leave who checked in and worked is Present only.
+            'leave': [person(p) for p in team if p.id in on_leave and p.id not in present],
         }
 
         # ---- the team's beat plan
@@ -155,26 +157,7 @@ class FieldForceTeamHomeApi(http.Controller):
         }
 
         # ---- what needs a manager's eye
-        alerts = []
-        tomorrow = today + timedelta(days=1)
-        planned_tomorrow = {p.employee_id.id for p in rows('ff.beat.plan', [('employee_id', 'in', ids),
-                                                                            ('date', '=', tomorrow)])}
-        missing_plan = [p.name for p in team if p.id not in planned_tomorrow]
-        if missing_plan:
-            alerts.append({'key': 'beat_not_planned', 'title': "Tomorrow's beat not planned",
-                           'names': missing_plan[:8], 'people': missing_plan[:8], 'count': len(missing_plan)})
-        y_start, y_end = employee._ff_day_bounds(today - timedelta(days=1))
-        missed = rows('hr.attendance', [('employee_id', 'in', ids), ('check_in', '>=', y_start),
-                                        ('check_in', '<', y_end), ('check_out', '=', False)])
-        if missed:
-            names = sorted({a.employee_id.name for a in missed})
-            alerts.append({'key': 'missed_checkout', 'title': 'Missed check-out yesterday',
-                           'names': names[:8], 'people': names[:8], 'count': len(names)})
-        unsent = rows('ff.expense.claim', [('employee_id', 'in', ids), ('state', '=', 'draft')])
-        if unsent:
-            names = sorted({c.employee_id.name for c in unsent})
-            alerts.append({'key': 'expenses_not_sent', 'title': 'Expenses not sent (Mon 10 am)',
-                           'names': names[:8], 'people': names[:8], 'count': len(names)})
+        alerts = work_alerts(env, employee, team, today)
 
         return ok({
             'period': period, 'from': first.isoformat(), 'to': last.isoformat(),

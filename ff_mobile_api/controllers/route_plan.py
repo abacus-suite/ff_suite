@@ -5,6 +5,8 @@ from odoo import fields, http
 from odoo.http import request
 
 from .clients import to_int
+from odoo.addons.ff_base.tools import to_iso
+
 from .common import ApiError, api_route, body, note_rejection, ok, ref, scope_members
 from .field_data import client_data, plan_data
 
@@ -221,7 +223,7 @@ class FieldForceRoutePlanApi(http.Controller):
         beats = request.env['ff.beat'].sudo().search([
             '|', ('ff_approval_state', '=', 'pending'), ('ff_delete_requested', '=', True),
             ('ff_created_by_employee_id', 'in', employee._ff_subordinates().ids)])
-        return ok([dict(beat.ff_app_payload(), added_by=ref(beat.ff_created_by_employee_id)) for beat in beats])
+        return ok([dict(_beat_for_approval(beat), added_by=ref(beat.ff_created_by_employee_id)) for beat in beats])
 
     @api_route('/api/v1/beats/<int:beat_id>/decide', methods=('POST',))
     def decide_beat(self, employee, beat_id, **kw):
@@ -275,7 +277,23 @@ class FieldForceRoutePlanApi(http.Controller):
     def plan_day(self, employee, **kw):
         """Plan one route, or several at once with ``routes: [{beat_id, partner_ids}]``,
         for me or (``member``) someone in my team."""
-        data = body()
+        return self._plan_days(employee, body())
+
+    @api_route('/api/v1/beats/assign', methods=('POST',))
+    def assign_beat(self, employee, **kw):
+        """A manager gives an existing beat (whoever's it is) to someone in the team for a day, once or repeating
+        every week: ``{uuid, beat_id, member, date, recurring, repeat_weeks}``."""
+        data = dict(body())
+        if not data.get('member') or str(data['member']) in ('me', 'team'):
+            raise ApiError('Choose who the beat is for.', 400, 'invalid')
+        if not to_int(data.get('beat_id')):
+            raise ApiError('Choose the beat.', 400, 'invalid')
+        if not data.get('recurring'):
+            data.pop('repeat_weeks', None)
+        # A repeat of 0 weeks is one day; the weeks asked for count after the first day.
+        return self._plan_days(employee, data)
+
+    def _plan_days(self, employee, data):
         target, _label = _one(employee, data.get('member'))
         # sudo: the result set is read afterwards, and an empty non-sudo set would take the union's access rights.
         Plan = request.env['ff.beat.plan'].sudo()
@@ -424,6 +442,29 @@ class FieldForceRoutePlanApi(http.Controller):
                            400, 'invalid')
         plan.unlink()
         return ok({'removed': True})
+
+
+_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+
+def _beat_for_approval(beat):
+    """A beat as the manager reviews it: where it is, which outlets are on it, how it repeats and when it was asked."""
+    data = beat.ff_app_payload()
+    lines = beat.sudo().line_ids
+    area_field = 'ff_area_id' in request.env['res.partner']._fields
+    days = [_DAYS[d] for d in data.get('weekdays') or [] if 0 <= d < 7]
+    data.update({
+        'district': ref(beat.district_id),
+        'outlet_count': len(lines),
+        'outlets': [{'id': line.partner_id.id, 'name': line.partner_id.name,
+                     'area': (line.partner_id.ff_area_id.name if area_field and line.partner_id.ff_area_id else None),
+                     'city': line.partner_id.city or None} for line in lines],
+        'recurrence': 'recurring' if beat.ff_schedule == 'recurrent' else 'one_time',
+        'repeat': bool(days),
+        'repeat_days': days,
+        'requested_on': to_iso(beat.create_date),
+    })
+    return data
 
 
 def _one(employee, member):

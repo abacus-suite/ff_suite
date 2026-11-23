@@ -2,7 +2,7 @@
 import calendar
 from datetime import date as date_type
 
-from odoo import http
+from odoo import fields, http
 from odoo.http import request
 
 from odoo.addons.ff_base.tools import get_param, to_iso
@@ -151,10 +151,26 @@ class FieldForceCollectionsApi(http.Controller):
     @api_route('/api/v1/deposits/to-receive', methods=('GET',), manager=True)
     def to_receive(self, employee, **kw):
         check_enabled()
+        # Review only: the waiting ones and the recently decided, with the status and whether this manager looked.
+        from datetime import timedelta
+        since = fields.Datetime.now() - timedelta(days=30)
         records = request.env['ff.collection.deposit'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'submitted'),
-        ])
-        return ok([deposit_data(d, with_lines=True) for d in records])
+            ('employee_id', 'in', employee._ff_subordinates().ids),
+            '|', ('state', '=', 'submitted'), ('write_date', '>=', since)], order='id desc', limit=200)
+        done = request.env['ff.approval.review'].ff_reviewed_ids(employee, 'ff.collection.deposit')
+        status = {'submitted': 'Waiting for distributor', 'received': 'Distributor approved',
+                  'rejected': 'Rejected by distributor'}
+        return ok([dict(deposit_data(d, with_lines=True), reviewed=d.id in done,
+                        status_label=status.get(d.state, d.state), distributor_state=d.state) for d in records])
+
+    @api_route('/api/v1/deposits/<int:deposit_id>/review', methods=('POST',), manager=True)
+    def review_deposit(self, employee, deposit_id, **kw):
+        check_enabled()
+        deposit = request.env['ff.collection.deposit'].sudo().browse(deposit_id).exists()
+        if not deposit or deposit.employee_id not in employee._ff_subordinates():
+            raise ApiError('Deposit not found.', 404, 'not_found')
+        request.env['ff.approval.review'].ff_mark(employee, deposit._name, deposit.id)
+        return ok({'id': deposit.id, 'reviewed': True})
 
     @api_route('/api/v1/deposits/<int:deposit_id>/<string:decision>', methods=('POST',), manager=True)
     def decide_deposit(self, employee, deposit_id, decision, **kw):

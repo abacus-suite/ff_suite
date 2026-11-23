@@ -249,7 +249,13 @@ def api_route(route, methods=('GET',), public=False, manager=False):
 def ref(record):
     # A beat is shown by its own name, without the route type in front of it.
     name = record.name if record and record._name == 'ff.beat' else (record.display_name if record else None)
-    return {'id': record.id, 'name': name} if record else None
+    if not record:
+        return None
+    data = {'id': record.id, 'name': name}
+    if record._name == 'hr.employee':
+        from .manager_helpers import latest_phone
+        data['latest_phone'] = latest_phone(record)
+    return data
 
 
 def employee_profile(employee):

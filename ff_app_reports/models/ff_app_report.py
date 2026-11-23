@@ -109,6 +109,15 @@ class FfAppReport(models.AbstractModel):
         if end < start:
             start, end = end, start
         rows = builder(employees.sudo(), start, end) if employees else []
+        # The photos and documents behind a row: the app opens them from the row (``attachments``).
+        ids = [row['_id'] for row in rows if row.get('_id')]
+        if ids and _model in self.env:
+            counts = dict(self.env['ir.attachment'].sudo()._read_group(
+                [('res_model', '=', _model), ('res_id', 'in', ids)], ['res_id'], ['__count']))
+            for row in rows:
+                if row.get('_id') and counts.get(row['_id']):
+                    row['attachments'] = [{'label': 'Photos', 'model': _model, 'id': row['_id'],
+                                           'count': counts[row['_id']]}]
         totals = {column['key']: round(sum(row.get(column['key']) or 0 for row in rows), 2)
                   for column in columns if column['total']}
         return {
@@ -287,6 +296,7 @@ class FfAppReport(models.AbstractModel):
             'result': result(l),
             '_lat': l.latitude or l.partner_id.partner_latitude or None,
             '_lng': l.longitude or l.partner_id.partner_longitude or None,
+            '_id': l.id,
         } for l in logs]
 
     def _expenses(self, employees, start, end):
@@ -295,6 +305,7 @@ class FfAppReport(models.AbstractModel):
         return [{
             'date': rec.date.isoformat(), 'reference': rec.ff_reference or '', 'employee': rec.employee_id.name,
             'category': rec.category_id.name, 'amount': rec.amount, 'status': self._label(rec, 'state'),
+            '_id': rec.id,
         } for rec in records]
 
     def _allowances(self, employees, start, end):

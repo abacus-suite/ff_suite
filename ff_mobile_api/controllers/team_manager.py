@@ -114,10 +114,19 @@ def _report_data(env, employee, person, low, high):
             ('employee_id', '=', person.id), ('date_deadline', '>=', low), ('date_deadline', '<=', high)])
         task_total = len(tasks)
         task_done = len(tasks.filtered(lambda t: t.state == 'done'))
-        task_rows = [{'name': t.name, 'due': t.date_deadline.isoformat() if t.date_deadline else None,
+        task_rows = [{'id': t.id, 'name': t.name, 'due': t.date_deadline.isoformat() if t.date_deadline else None,
                       'state': t.state,
                       'type': 'Onsite' if (t.visit_id and t.visit_id.visit_type == 'onsite') else 'Offsite',
-                      'visit_type': t.visit_id.visit_type if (t.visit_id and t.visit_id.visit_type) else 'offsite'}
+                      'visit_type': t.visit_id.visit_type if (t.visit_id and t.visit_id.visit_type) else 'offsite',
+                      # Every field of the task, for the downloaded report.
+                      'category': dict(t._fields['category'].selection).get(t.category) if 'category' in t._fields
+                      and t.category else None,
+                      'description': t.description or None, 'customer': t.partner_id.display_name or None,
+                      'priority': dict(t._fields['priority'].selection).get(t.priority or '0'),
+                      'assigned_by': t.assigned_by_employee_id.name or t.assigned_by_id.name or None,
+                      'started_at': to_iso(t.started_at), 'done_at': to_iso(t.done_at), 'done_note': t.done_note or None,
+                      'photos': env['ir.attachment'].sudo().search_count([('res_model', '=', 'ff.task'),
+                                                                          ('res_id', '=', t.id)])}
                      for t in tasks]
 
     # ---- sales and onboarding
@@ -137,6 +146,54 @@ def _report_data(env, employee, person, low, high):
             if 'date' in env['ff.expense.claim']._fields else env['ff.expense.claim']
         expenses = round(sum(claims.mapped('amount')), 2)
 
+    # ---- the lists behind the boxes (bottles, outlets, POs, leads, expenses)
+    bottle_rows, outlet_rows, po_rows, lead_rows, expense_rows = [], [], [], [], []
+    if 'ff.demand.line' in env:
+        by_product = {}
+        for line in env['ff.demand.line'].sudo().search([
+                ('employee_id', '=', person.id), ('date', '>=', start), ('date', '<', end), ('state', '!=', 'cancelled')]):
+            if getattr(line, 'is_foc', False):
+                continue
+            row = by_product.setdefault(line.product_id.id, {
+                'product': line.product_id.display_name, 'code': line.product_id.product_tmpl_id.ff_code() or None,
+                'qty': 0.0})
+            row['qty'] += line.quantity
+        bottle_rows = sorted(({'product': r['product'], 'code': r['code'], 'qty': int(round(r['qty']))}
+                              for r in by_product.values()), key=lambda r: r['product'] or '')
+    Partner = env['res.partner'].sudo().with_context(active_test=False)
+    if 'ff_onboarded_date' in Partner._fields:
+        for partner in Partner.search([('ff_created_by_employee_id', '=', person.id), ('ff_onboarded_date', '>=', low),
+                                       ('ff_onboarded_date', '<=', high)], order='ff_onboarded_date desc'):
+            outlet_rows.append({
+                'id': partner.id, 'name': partner.name, 'onboarded_date': to_iso(partner.ff_onboarded_date),
+                'category': partner.ff_category_id.name or None,
+                'mrp_category': partner.ff_mrp_id.name if 'ff_mrp_id' in partner._fields and partner.ff_mrp_id else None})
+    if 'ff.demand' in env:
+        for demand in env['ff.demand'].sudo().search([
+                ('employee_id', '=', person.id), ('date', '>=', start), ('date', '<', end), ('state', '!=', 'cancelled'),
+                ('partner_id.ff_category_type', '=', 'distributor')], order='date desc'):
+            po_rows.append({
+                'id': demand.id, 'name': demand.name, 'date': to_iso(demand.date), 'outlet': demand.partner_id.name,
+                'distributor': demand.distributor_id.name or demand.partner_id.name,
+                'qty': int(round(sum(l.quantity for l in demand.line_ids if not getattr(l, 'is_foc', False)))),
+                'amount': demand.amount_total, 'status': dict(demand._fields['state'].selection).get(demand.state)})
+    for partner in Partner.search([('ff_created_by_employee_id', '=', person.id), ('ff_category_type', '=', 'lead'),
+                                   ('create_date', '>=', start), ('create_date', '<', end)], order='create_date desc'):
+        lead_rows.append({
+            'id': partner.id, 'name': partner.name, 'category': partner.ff_category_id.name or None,
+            'area': (partner.ff_area_id.name if 'ff_area_id' in partner._fields and partner.ff_area_id else None)
+            or partner.city or None,
+            'date': to_iso(partner.create_date), 'status': dict(partner._fields['ff_status'].selection).get(partner.ff_status)
+            if 'ff_status' in partner._fields and partner.ff_status else None})
+    if 'ff.expense.claim' in env and 'date' in env['ff.expense.claim']._fields:
+        for claim in env['ff.expense.claim'].sudo().search([
+                ('employee_id', '=', person.id), ('date', '>=', low), ('date', '<=', high), ('state', '!=', 'rejected')],
+                order='date desc'):
+            expense_rows.append({
+                'id': claim.id, 'category': claim.category_id.name, 'sub_category': claim.sub_category_id.name or None,
+                'date': to_iso(claim.date), 'description': claim.note or None, 'amount': claim.amount,
+                'status': dict(claim._fields['state'].selection).get(claim.state)})
+
     return {
         'employee': dict(ref(person), job=person.job_title or person.ff_designation_id.name or None),
         'from': low.isoformat(), 'to': high.isoformat(),
@@ -153,10 +210,55 @@ def _report_data(env, employee, person, low, high):
             'days': sorted(days.values(), key=lambda r: r['date']),
             'late': sorted(late_days.values(), key=lambda r: r['date']),
             'visits': visit_rows, 'tasks': task_rows,
+            'bottles': bottle_rows, 'outlets': outlet_rows, 'pos': po_rows, 'leads': lead_rows,
+            'expenses': expense_rows,
             'routes': [{'name': b.name, 'territory': b.territory_id.name if 'territory_id' in b._fields else None}
                        for b in beats],
         },
     }
+
+
+def _report_html(data):
+    """The Employee report as a page for the PDF: the figures, then one table per list."""
+    from html import escape
+
+    def cell(value):
+        return '<td style="border:1px solid #999;padding:3px 6px">%s</td>' % escape(str(value if value is not None else ''))
+
+    def table(title, heads, rows):
+        if not rows:
+            return ''
+        head = ''.join('<th style="border:1px solid #999;padding:3px 6px;background:#1A56DB;color:#fff">%s</th>'
+                       % escape(h) for h in heads)
+        return '<h3>%s</h3><table style="border-collapse:collapse;width:100%%;font-size:10px"><tr>%s</tr>%s</table>' % (
+            escape(title), head, ''.join('<tr>%s</tr>' % ''.join(cell(v) for v in row) for row in rows))
+
+    d, det = data, data['details']
+    facts = [('Territory', ', '.join(d['territories'])), ('Route', ', '.join(d['routes'])),
+             ('Days worked', d['days_worked']), ('Late days', d['late_days']), ('Distance (km)', d['distance_km']),
+             ('Hours', d['hours']), ('Visits (done / planned)', '%s / %s' % (d['visits']['done'], d['visits']['planned'])),
+             ('Tasks (done / total)', '%s / %s' % (d['tasks']['done'], d['tasks']['total'])),
+             ('Bottles sold', d['bottles']), ('Onboarded outlets', d['outlets']),
+             ('POs to distributor', d['pos_to_distributor']), ('New leads', d['new_leads']), ('Expenses', d['expenses'])]
+    parts = [
+        '<html><head><meta charset="utf-8"/></head><body style="font-family:Arial;font-size:11px">',
+        '<h2>Employee report - %s</h2><div>%s to %s</div><br/>' % (escape(d['employee']['name']), d['from'], d['to']),
+        '<table style="border-collapse:collapse">%s</table>' % ''.join(
+            '<tr><td style="border:1px solid #999;padding:3px 8px;font-weight:bold">%s</td>%s</tr>' % (escape(k), cell(v))
+            for k, v in facts),
+        table('Tasks', ['Task', 'Category', 'Customer', 'Due', 'Status', 'Finished'],
+              [[t['name'], t.get('category'), t.get('customer'), t['due'], t['state'], t.get('done_at')] for t in det['tasks']]),
+        table('Bottles sold', ['Flavour', 'Bottles'], [[r['product'], r['qty']] for r in det['bottles']]),
+        table('Onboarded outlets', ['Outlet', 'Onboarded', 'Category'],
+              [[r['name'], r.get('onboarded_date'), r.get('category')] for r in det['outlets']]),
+        table('POs to distributor', ['PO', 'Distributor', 'Bottles', 'Amount', 'Status'],
+              [[r['name'], r.get('distributor'), r['qty'], r['amount'], r.get('status')] for r in det['pos']]),
+        table('New leads', ['Lead', 'Category', 'Area', 'Status'],
+              [[r['name'], r.get('category'), r.get('area'), r.get('status')] for r in det['leads']]),
+        table('Expenses', ['Category', 'Date', 'Amount', 'Status'],
+              [[r['category'], r.get('date'), r['amount'], r.get('status')] for r in det['expenses']]),
+        '</body></html>']
+    return ''.join(parts)
 
 
 def _report_xlsx(data):
@@ -201,8 +303,27 @@ def _report_xlsx(data):
     table('Visits', ['Date', 'Outlet', 'Beat', 'Visited', 'Type'],
           [[v['date'], v['outlet']['name'], v['beat'] or '', 'Yes' if v['done'] else 'No', v.get('type') or '']
            for v in data['details']['visits']])
-    table('Tasks', ['Task', 'Due', 'Type', 'Status'],
-          [[t['name'], t['due'] or '', t.get('type') or '', t['state']] for t in data['details']['tasks']])
+    table('Tasks', ['Task', 'Category', 'Customer', 'Description', 'Priority', 'Assigned by', 'Due', 'Type', 'Status',
+                    'Started', 'Finished', 'Completion note', 'Photos'],
+          [[t['name'], t.get('category') or '', t.get('customer') or '', t.get('description') or '',
+            t.get('priority') or '', t.get('assigned_by') or '', t['due'] or '', t.get('type') or '', t['state'],
+            t.get('started_at') or '', t.get('done_at') or '', t.get('done_note') or '', t.get('photos') or 0]
+           for t in data['details']['tasks']])
+    detail = data['details']
+    table('Bottles sold', ['Flavour', 'Code', 'Bottles'],
+          [[r['product'], r.get('code') or '', r['qty']] for r in detail['bottles']])
+    table('Onboarded outlets', ['Outlet', 'Onboarded', 'Category', 'MRP category'],
+          [[r['name'], r.get('onboarded_date') or '', r.get('category') or '', r.get('mrp_category') or '']
+           for r in detail['outlets']])
+    table('POs to distributor', ['PO', 'Date', 'Outlet', 'Distributor', 'Bottles', 'Amount', 'Status'],
+          [[r['name'], r.get('date') or '', r.get('outlet') or '', r.get('distributor') or '', r['qty'], r['amount'],
+            r.get('status') or ''] for r in detail['pos']])
+    table('New leads', ['Lead', 'Category', 'Area', 'Added', 'Status'],
+          [[r['name'], r.get('category') or '', r.get('area') or '', r.get('date') or '', r.get('status') or '']
+           for r in detail['leads']])
+    table('Expenses', ['Category', 'Sub category', 'Date', 'Description', 'Amount', 'Status'],
+          [[r['category'] or '', r.get('sub_category') or '', r.get('date') or '', r.get('description') or '',
+            r['amount'], r.get('status') or ''] for r in detail['expenses']])
     book.close()
     return stream.getvalue()
 
@@ -281,12 +402,14 @@ class FieldForceTeamManagerApi(http.Controller):
             t = totals(mine)
             people.append(dict(t, employee=ref(person), job=person.job_title or None,
                                territory=', '.join(sorted({l.day_id.beat_id.name for l in mine if l.day_id.beat_id})) or None))
+        # The team's outlets, not only one person's: the boxes on the Beat Plan Summary open their lists from these.
         outlets = []
-        if picked:
-            for line in lines.sorted(lambda l: (l.day_id.date, l.sequence if 'sequence' in l._fields else 0)):
-                status = 'visited' if line.visit_id else ('cancelled' if cancelled_of(line) else 'pending')
-                outlets.append({'outlet': ref(line.partner_id), 'status': status, 'date': line.day_id.date.isoformat(),
-                                'visited_at': to_iso(line.visit_id.check_in_at) if line.visit_id else None})
+        for line in lines.sorted(lambda l: (l.day_id.date, l.sequence if 'sequence' in l._fields else 0))[:2000]:
+            status = 'visited' if line.visit_id else ('cancelled' if cancelled_of(line) else 'pending')
+            outlets.append({'outlet': ref(line.partner_id), 'status': status, 'date': line.day_id.date.isoformat(),
+                            'employee': ref(line.day_id.employee_id),
+                            'beat': line.day_id.beat_id.name or None,
+                            'visited_at': to_iso(line.visit_id.check_in_at) if line.visit_id else None})
         return ok({
             'from': low.isoformat(), 'to': high.isoformat(),
             'summary': totals(lines), 'people': people, 'outlets': outlets,
@@ -310,6 +433,7 @@ class FieldForceTeamManagerApi(http.Controller):
         low, high = _dates(employee, data.get('start'), data.get('end'))
         person = _member(employee, data.get('member')) if data.get('member') else employee
         token = _sign({'e': employee.id, 'tm': person.id, 's': low.isoformat(), 'n': high.isoformat(),
+                       'f': 'pdf' if str(data.get('format')).lower() == 'pdf' else 'excel',
                        'x': int(clock.time()) + LINK_SECONDS})
         return ok({'path': '/api/v1/team/employee-report/download?t=%s' % token, 'expires_in': LINK_SECONDS})
 
@@ -327,10 +451,20 @@ class FieldForceTeamManagerApi(http.Controller):
         if not viewer or not person:
             return request.not_found()
         data = _report_data(env, viewer, person, fields.Date.to_date(payload['s']), fields.Date.to_date(payload['n']))
-        content = _report_xlsx(data)
-        filename = 'Employee_report_%s_%s.xlsx' % (person.name.replace(' ', '_'), payload['s'])
+        base = 'Employee_report_%s_%s' % (person.name.replace(' ', '_'), payload['s'])
+        if payload.get('f') == 'pdf':
+            try:
+                content = env['ir.actions.report'].sudo()._run_wkhtmltopdf([_report_html(data)])
+            except Exception as error:  # noqa: BLE001 - the server may have no PDF engine
+                return request.make_response('A PDF cannot be made on this server (%s).' % error, status=400,
+                                             headers=[('Content-Type', 'text/plain; charset=utf-8')])
+            mime, filename = 'application/pdf', base + '.pdf'
+        else:
+            content = _report_xlsx(data)
+            mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            filename = base + '.xlsx'
         return request.make_response(content, headers=[
-            ('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+            ('Content-Type', mime),
             ('Content-Disposition', 'attachment; filename="%s"' % filename),
             ('Content-Length', str(len(content))),
         ])

@@ -6,7 +6,9 @@ an outlet it pays that outlet's invoices from its distributor, which are kept
 here. One endpoint answers for either, so the screen does not have to know
 which it is dealing with.
 """
-from odoo import http
+from datetime import timedelta
+
+from odoo import fields, http
 from odoo.http import request
 
 from odoo.addons.ff_mobile_api.controllers.clients import to_int, visible_client
@@ -169,9 +171,26 @@ class FieldForceOutletLedgerApi(http.Controller):
     @api_route('/api/v1/handovers/to-confirm', methods=('GET',), manager=True)
     def handovers_to_confirm(self, employee, **kw):
         """Outlet money the team has handed to distributors, waiting for a manager to confirm."""
+        # The manager only reviews these (the distributor confirms): the waiting ones and the recently decided, each with
+        # the distributor's status and whether this manager has looked at it.
+        since = fields.Datetime.now() - timedelta(days=30)
         records = request.env['ff.distributor.handover'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'handed')])
-        return ok([dict(h.ff_app_payload(lines=True), employee=ref(h.employee_id)) for h in records])
+            ('employee_id', 'in', employee._ff_subordinates().ids),
+            '|', ('state', '=', 'handed'), ('write_date', '>=', since)], order='id desc', limit=200)
+        done = request.env['ff.approval.review'].ff_reviewed_ids(employee, 'ff.distributor.handover')
+        status = {'handed': 'Waiting for distributor', 'confirmed': 'Distributor approved',
+                  'rejected': 'Rejected by distributor'}
+        return ok([dict(h.ff_app_payload(lines=True), employee=ref(h.employee_id), reviewed=h.id in done,
+                        status_label=status.get(h.state, h.state), distributor_state=h.state) for h in records])
+
+    @api_route('/api/v1/handovers/<int:handover_id>/review', methods=('POST',), manager=True)
+    def handover_review(self, employee, handover_id, **kw):
+        """The manager has looked at a handover (the distributor decides it)."""
+        record = request.env['ff.distributor.handover'].sudo().browse(handover_id).exists()
+        if not record or record.employee_id not in employee._ff_subordinates():
+            raise ApiError('Handover not found.', 404, 'not_found')
+        request.env['ff.approval.review'].ff_mark(employee, record._name, record.id)
+        return ok({'id': record.id, 'reviewed': True})
 
     @api_route('/api/v1/handovers/<int:handover_id>/<string:decision>', methods=('POST',), manager=True)
     def handover_decide(self, employee, handover_id, decision, **kw):

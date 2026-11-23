@@ -489,7 +489,9 @@ class FieldForceReceivablesApi(http.Controller):
             move_domain += ['|'] * (len(reach) - 1) + [term for branch in reach for term in branch]
             # Outlets or distributors only, when one of the two buttons is chosen.
             if kind in ('outlet', 'distributor'):
-                move_domain.append(('partner_id.commercial_partner_id.ff_category_type', '=', kind))
+                # Distributors are their own tab; everything else that is billed is an outlet.
+                move_domain.append(('partner_id.commercial_partner_id.ff_category_type',
+                                    '=' if kind == 'distributor' else '!=', 'distributor'))
             for move in env['account.move'].sudo().search(move_domain, limit=5000):
                 items.append({
                     'id': move.id, 'source': 'move', 'number': move.name,
@@ -562,7 +564,8 @@ class FieldForceReceivablesApi(http.Controller):
                 ('state', '=', 'draft'), ('company_id', '=', company.id),
             ] + ['|'] * (len(reach) - 1) + [term for branch in reach for term in branch]
             if kind in ('outlet', 'distributor'):
-                draft_domain.append(('partner_id.commercial_partner_id.ff_category_type', '=', kind))
+                draft_domain.append(('partner_id.commercial_partner_id.ff_category_type',
+                                     '=' if kind == 'distributor' else '!=', 'distributor'))
             drafts = env['account.move'].sudo().search_count(draft_domain)
         return ok({
             'currency': company.currency_id.name,

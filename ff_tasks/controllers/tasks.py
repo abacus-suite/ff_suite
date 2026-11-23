@@ -16,6 +16,8 @@ def task_data(task):
         'customer': ref(task.partner_id),
         'due': task.date_deadline.isoformat() if task.date_deadline else None,
         'priority': task.priority or '0',
+        'category': task.category or None,
+        'category_label': dict(task._fields['category'].selection).get(task.category) if task.category else None,
         'state': task.state,
         'is_overdue': task.is_overdue,
         'requires_photo': task.requires_photo,

@@ -413,9 +413,15 @@ class HrLeave(models.Model):
     def ff_to_approve(self, employee):
         """What this manager has waiting, inside their data access."""
         team = employee._ff_approval_team()
+        # The manager first: a request that has their approval is no longer theirs; it waits for HR.
         leaves = self.sudo().search([
-            ('employee_id', 'in', team.ids), ('state', 'in', ('confirm', 'validate1')),
+            ('employee_id', 'in', team.ids), ('state', '=', 'confirm'),
         ], order='request_date_from') if team else self.browse()
+        if self._ff_is_hr_approver(employee):
+            # HR see a request only after the manager approved it.
+            leaves |= self.sudo().search([('state', '=', 'validate1'),
+                                          ('employee_id.company_id', '=', employee.company_id.id)],
+                                         order='request_date_from')
         rows = [leave.ff_app_payload() for leave in leaves]
         # Approved leaves the employee wants cancelled, waiting for this person.
         if 'ff.leave.cancel' in self.env:
@@ -431,13 +437,26 @@ class HrLeave(models.Model):
                 pass
         return rows
 
+    @api.model
+    def _ff_is_hr_approver(self, employee):
+        user = employee.sudo().user_id
+        return bool(user and (user.has_group('hr_holidays.group_hr_holidays_user')
+                              or user.has_group('ff_base.group_ff_admin')))
+
     def ff_decide_as(self, employee, approve, reason=''):
         """Approve or refuse, with the manager's own rights checked first."""
         self.ensure_one()
-        if self.employee_id not in employee._ff_approval_team():
+        # Second approval: HR confirm what the manager approved. Before that, only the employee's manager decides.
+        second = self.state == 'validate1'
+        if second:
+            if not self._ff_is_hr_approver(employee):
+                raise AccessError(self.env._('The manager approved this request; HR give the final approval.'))
+        elif self.employee_id not in employee._ff_approval_team():
             raise AccessError(self.env._('This request is not yours to decide.'))
         leave = self.sudo()
-        if approve:
+        if approve and second:
+            leave.action_validate()
+        elif approve:
             leave.action_approve()
         else:
             leave.action_refuse()

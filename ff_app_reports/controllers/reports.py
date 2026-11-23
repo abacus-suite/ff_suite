@@ -13,12 +13,15 @@ from odoo.addons.ff_mobile_api.controllers.common import ApiError, api_route, bo
 LINK_SECONDS = 600
 
 
-def _scope(employee, member):
-    """Whose rows: 'me', 'team' (everyone under me, and me), or one employee id."""
+def _scope(employee, member, mode=None):
+    """Whose rows: 'me', 'team' (everyone under me, and me), or one employee id. In Manager Mode (``mode=manager``) the
+    team's report leaves the manager out: it is the team's, not the manager's own."""
     team = employee._ff_subordinates()
     if member in (None, '', 'me'):
         return employee, employee.name
     if member == 'team':
+        if mode == 'manager' and team:
+            return team, "%s team" % employee.name
         return employee | team, '%s and team' % employee.name
     try:
         target = request.env['hr.employee'].sudo().browse(int(member)).exists()
@@ -74,8 +77,8 @@ class FieldForceReportsApi(http.Controller):
         })
 
     @api_route('/api/v1/reports/<string:key>', methods=('GET',))
-    def run(self, employee, key, start=None, end=None, member=None, by=None, **kw):
-        employees, _who = _scope(employee, member)
+    def run(self, employee, key, start=None, end=None, member=None, by=None, mode=None, **kw):
+        employees, _who = _scope(employee, member, mode)
         low, high = _dates(employee, start, end)
         data = request.env['ff.app.report'].ff_run(key, employee, employees, low, high, by=by)
         if data is None:
@@ -86,10 +89,11 @@ class FieldForceReportsApi(http.Controller):
     def export(self, employee, key, **kw):
         data = body()
         start, end, member = data.get('start'), data.get('end'), data.get('member')
-        _scope(employee, member)
+        _scope(employee, member, data.get('mode'))
         low, high = _dates(employee, start, end)
         token = _sign({'e': employee.id, 'k': key, 's': low.isoformat(), 'n': high.isoformat(),
                        'm': member or 'me', 'b': data.get('by'), 'st': data.get('status') or None,
+                       'md': data.get('mode') or None,
                        'x': int(clock.time()) + LINK_SECONDS})
         # A path: the app puts it on the server address it already talks to.
         return ok({'path': '/api/v1/reports/download?t=%s' % token, 'expires_in': LINK_SECONDS})
@@ -106,7 +110,7 @@ class FieldForceReportsApi(http.Controller):
         if not employee:
             return request.not_found()
         try:
-            employees, who = _scope(employee, payload['m'])
+            employees, who = _scope(employee, payload['m'], payload.get('md'))
         except ApiError:
             return request.not_found()
         low, high = fields.Date.to_date(payload['s']), fields.Date.to_date(payload['n'])
