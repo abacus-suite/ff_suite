@@ -3,7 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/format.dart';
 import '../../core/services.dart';
 import '../../core/theme.dart';
-import 'manager_home.dart' show OverdueScreen, PeopleScreen;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../widgets/common.dart';
+import '../../widgets/skeleton.dart';
+import 'manager_home.dart' show OverdueScreen;
 import '../approvals/approvals_screen.dart';
 import '../tasks/tasks_screen.dart';
 import '../team/team_beat_plan_screen.dart';
@@ -49,7 +53,8 @@ class TeamTargetCard extends StatelessWidget {
   static String _qty(num v) => v.round().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
   Widget _bar(String label, int actual, int target, String unit) {
-    final ratio = target == 0 ? 0.0 : (actual / target).clamp(0.0, 1.0);
+    // The figure is the real one (125% stays 125%); only the bar stops at full.
+    final ratio = target == 0 ? 0.0 : actual / target;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -62,7 +67,10 @@ class TeamTargetCard extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: LinearProgressIndicator(
-              value: ratio, minHeight: 9, color: AppColors.warning, backgroundColor: AppColors.border),
+              value: ratio.clamp(0.0, 1.0).toDouble(),
+              minHeight: 9,
+              color: ratio >= 1 ? AppColors.success : AppColors.warning,
+              backgroundColor: AppColors.border),
         ),
         const SizedBox(height: 3),
         Text('${_qty(actual)} of ${_qty(target)} $unit', style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
@@ -112,12 +120,16 @@ class TeamTargetCard extends StatelessWidget {
 
 /// Planned / Visited / Pending / Cancelled for the team's beat plans, with a way in to who owes what.
 class BeatPlanSummaryCard extends StatelessWidget {
-  const BeatPlanSummaryCard({super.key, required this.planned, required this.visited, required this.cancelled, this.onViewAll});
+  const BeatPlanSummaryCard(
+      {super.key, required this.planned, required this.visited, required this.cancelled, this.onViewAll, this.onOpen});
 
   final num planned;
   final num visited;
   final num cancelled;
   final VoidCallback? onViewAll;
+
+  /// A box was tapped: 'planned', 'visited', 'pending' or 'cancelled'. Each opens only its own list.
+  final void Function(String status)? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +137,10 @@ class BeatPlanSummaryCard extends StatelessWidget {
     Widget tile(String label, num v, Color c) {
       final pct = planned <= 0 ? 0 : (v / planned * 100).round();
       return Expanded(
-        child: Container(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onOpen == null ? null : () => onOpen!(label.toLowerCase()),
+          child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 3),
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           decoration: BoxDecoration(color: c.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
@@ -139,6 +154,7 @@ class BeatPlanSummaryCard extends StatelessWidget {
               child: LinearProgressIndicator(value: planned <= 0 ? 0 : (v / planned).clamp(0, 1).toDouble(), minHeight: 3, backgroundColor: Colors.white, color: c),
             ),
           ]),
+          ),
         ),
       );
     }
@@ -195,7 +211,6 @@ class OverdueCard extends StatelessWidget {
               child: Text(fmtMoney(o['total'] as num?, currency),
                   style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 24, color: AppColors.danger)),
             ),
-            const Text('By outlet, distributor', style: TextStyle(fontSize: 11, color: Color(0xFF334155))),
             const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF334155)),
           ]),
           const SizedBox(height: 10),
@@ -209,9 +224,14 @@ class OverdueCard extends StatelessWidget {
   }
 }
 
-/// The tasks the manager has given out, with Pending / Done / Overdue to filter by.
+/// The tasks the manager has given out: three open ones on Home, and Pending / Done / Overdue each open the full list.
 class AssignedTasksCard extends StatefulWidget {
   const AssignedTasksCard({super.key});
+
+  static final _tick = ValueNotifier<int>(0);
+
+  /// Reads the tasks again (Manager Home calls it every two minutes).
+  static void reload() => _tick.value++;
 
   @override
   State<AssignedTasksCard> createState() => _AssignedTasksCardState();
@@ -219,12 +239,21 @@ class AssignedTasksCard extends StatefulWidget {
 
 class _AssignedTasksCardState extends State<AssignedTasksCard> {
   List<Map<String, dynamic>>? _tasks;
-  String _chip = 'pending';
 
   @override
   void initState() {
     super.initState();
+    // Home's refresh (pull, tab change, the two-minute tick) also reads the tasks again.
+    Services.refresh.addListener(_load);
+    AssignedTasksCard._tick.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    AssignedTasksCard._tick.removeListener(_load);
+    Services.refresh.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -236,19 +265,6 @@ class _AssignedTasksCardState extends State<AssignedTasksCard> {
     }
   }
 
-  /// The due date as "06 Oct", from whichever field the server uses for it.
-  String? _dueOf(Map<String, dynamic> t) {
-    final raw = t['due'] ?? t['due_date'] ?? t['date_deadline'] ?? t['deadline'];
-    if (raw == null || '$raw'.isEmpty || raw == false) return null;
-    final d = DateTime.tryParse('$raw'.replaceFirst(' ', 'T'));
-    if (d == null) return '$raw';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]}';
-  }
-
-  bool _isDone(Map<String, dynamic> t) => t['state'] == 'done';
-  bool _isOverdue(Map<String, dynamic> t) => !_isDone(t) && t['is_overdue'] == true;
-  bool _isPending(Map<String, dynamic> t) => !_isDone(t) && t['state'] != 'cancelled';
 
   @override
   Widget build(BuildContext context) {
@@ -257,19 +273,24 @@ class _AssignedTasksCardState extends State<AssignedTasksCard> {
     final pending = all.where(_isPending).length;
     final done = all.where(_isDone).length;
     final overdue = all.where(_isOverdue).length;
-    final shown = all.where((t) => switch (_chip) { 'done' => _isDone(t), 'overdue' => _isOverdue(t), _ => _isPending(t) }).take(3).toList();
+    // Only three on Home: overdue first, then pending.
+    final shown = [...all.where(_isOverdue), ...all.where((t) => _isPending(t) && !_isOverdue(t))].take(3).toList();
+    Future<void> openList(String status) async {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AssignedTasksScreen(initial: status)));
+      _load();
+    }
+
     Widget chip(String key, String label, int n) => Padding(
           padding: const EdgeInsets.only(right: 8),
-          child: ChoiceChip(
+          child: ActionChip(
             label: Text('$label $n', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            selected: _chip == key,
             visualDensity: VisualDensity.compact,
-            onSelected: (_) => setState(() => _chip = key),
+            onPressed: () => openList(key),
           ),
         );
     Color colour(Map<String, dynamic> t) => _isOverdue(t) ? AppColors.danger : _isDone(t) ? AppColors.success : AppColors.warning;
     String status(Map<String, dynamic> t) => _isOverdue(t) ? 'Overdue' : _isDone(t) ? 'Done' : 'Pending';
-    void openTasks() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TasksScreen()));
+    void openTasks() => openList('pending');
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -282,7 +303,10 @@ class _AssignedTasksCardState extends State<AssignedTasksCard> {
         Row(children: [chip('pending', 'Pending', pending), chip('done', 'Done', done), chip('overdue', 'Overdue', overdue)]),
         for (final t in shown)
           InkWell(
-            onTap: openTasks,
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(task: t, canAct: false)));
+              _load();
+            },
             child: Container(
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
@@ -332,13 +356,26 @@ class _AssignedTasksCardState extends State<AssignedTasksCard> {
 ///
 /// Reads `work_alerts` from the team dashboard: a list of `{key, title, people: [name…], count}`.
 class WorkAlertsCard extends StatelessWidget {
-  const WorkAlertsCard({super.key, required this.alerts});
+  const WorkAlertsCard({super.key, required this.alerts, this.members = const []});
 
   final List<Map<String, dynamic>> alerts;
+
+  /// Today's team, so an alert's people can be called.
+  final List<Map<String, dynamic>> members;
 
   static (IconData, Color, Color) _style(String k) => switch (k) {
         'beat_not_planned' => (
             Icons.calendar_month_rounded,
+            const Color(0xFF1D4ED8),
+            const Color(0xFFEFF6FF)
+          ),
+        'not_punched_in' || 'not_checked_in' => (
+            Icons.login_rounded,
+            const Color(0xFFDC2626),
+            const Color(0xFFFEF2F2)
+          ),
+        'beat_not_selected' => (
+            Icons.route_rounded,
             const Color(0xFF1D4ED8),
             const Color(0xFFEFF6FF)
           ),
@@ -402,13 +439,13 @@ class WorkAlertsCard extends StatelessWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
                   onTap: () {
-                    if (key == 'beat_not_planned') {
+                    if (key != 'expenses_not_sent' && people.isNotEmpty) {
+                      // Every people alert opens the people concerned, with a call button.
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => AlertPeopleScreen(title: '${a['title']}', people: people, members: members)));
+                    } else if (key == 'beat_not_planned' || key == 'beat_not_selected') {
                       Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const TeamBeatPlanScreen()),
-                      );
-                    } else if (key == 'missed_checkout') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const PeopleScreen(initial: 'absent', period: 'today')),
                       );
                     } else if (key == 'expenses_not_sent') {
                       Navigator.of(context).push(
@@ -434,7 +471,7 @@ class WorkAlertsCard extends StatelessWidget {
                           Text('${a['title']}',
                               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                           const SizedBox(height: 2),
-                          Text(people.isEmpty ? 'No members' : people.join(', '),
+                          Text(people.isEmpty ? 'No members' : people.map((p) => p is Map ? '${p['name']}' : '$p').join(', '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 12, color: AppColors.muted)),
@@ -461,6 +498,232 @@ class WorkAlertsCard extends StatelessWidget {
           }),
         ],
       ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ tasks assigned by me
+
+/// The due date as "06 Oct", from whichever field the server uses for it.
+String? _dueOf(Map<String, dynamic> t) {
+  final raw = t['due'] ?? t['due_date'] ?? t['date_deadline'] ?? t['deadline'];
+  if (raw == null || '$raw'.isEmpty || raw == false) return null;
+  final d = DateTime.tryParse('$raw'.replaceFirst(' ', 'T'));
+  if (d == null) return '$raw';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]}';
+}
+
+bool _isDone(Map<String, dynamic> t) => t['state'] == 'done';
+bool _isOverdue(Map<String, dynamic> t) => !_isDone(t) && t['is_overdue'] == true;
+bool _isPending(Map<String, dynamic> t) => !_isDone(t) && t['state'] != 'cancelled';
+
+String _assignee(Map<String, dynamic> t) => '${t['employee'] is Map ? (t['employee'] as Map)['name'] : t['employee'] ?? t['to'] ?? ''}';
+
+/// The full list behind Pending, Done or Overdue on the Home "Tasks assigned by me" card.
+class AssignedTasksScreen extends StatefulWidget {
+  const AssignedTasksScreen({super.key, required this.initial});
+
+  /// pending | done | overdue
+  final String initial;
+
+  @override
+  State<AssignedTasksScreen> createState() => _AssignedTasksScreenState();
+}
+
+class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
+  late String _status = widget.initial;
+  List<Map<String, dynamic>>? _tasks;
+  String? _error;
+
+  static const _labels = {'pending': 'Pending', 'done': 'Done', 'overdue': 'Overdue'};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await Services.api.get('/api/v1/tasks', query: {'scope': 'team'}) as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _tasks = ((d['tasks'] as List?) ?? []).cast<Map<String, dynamic>>();
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  bool _in(String status, Map<String, dynamic> t) =>
+      switch (status) { 'done' => _isDone(t), 'overdue' => _isOverdue(t), _ => _isPending(t) };
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _tasks ?? const <Map<String, dynamic>>[];
+    final shown = all.where((t) => _in(_status, t)).toList();
+    int n(String s) => all.where((t) => _in(s, t)).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${_labels[_status]} (${shown.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          const Text('Tasks assigned by me',
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+      body: _error != null && _tasks == null
+          ? ErrorView(message: _error!, onRetry: _load)
+          : _tasks == null
+              ? const LoadingView()
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+                    Row(children: [
+                      for (final k in _labels.keys)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text('${_labels[k]} ${n(k)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            selected: _status == k,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _status = k),
+                          ),
+                        ),
+                    ]),
+                    const SizedBox(height: 8),
+                    if (shown.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(30),
+                        child: Center(child: Text('Nothing here.', style: TextStyle(color: AppColors.muted))),
+                      ),
+                    for (final t in shown) _AssignedTaskRow(task: t, onChanged: _load),
+                  ]),
+                ),
+    );
+  }
+}
+
+/// One task the manager gave: what, to whom, due when, and where it stands. Tap for the task.
+class _AssignedTaskRow extends StatelessWidget {
+  const _AssignedTaskRow({required this.task, this.onChanged});
+
+  final Map<String, dynamic> task;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = task;
+    final colour = _isOverdue(t) ? AppColors.danger : _isDone(t) ? AppColors.success : AppColors.warning;
+    final status = _isOverdue(t) ? 'Overdue' : _isDone(t) ? 'Done' : 'Pending';
+    return InkWell(
+      onTap: () async {
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(task: t, canAct: false)));
+        onChanged?.call();
+      },
+      child: Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border(
+              left: BorderSide(color: colour, width: 3),
+              top: const BorderSide(color: AppColors.border),
+              right: const BorderSide(color: AppColors.border),
+              bottom: const BorderSide(color: AppColors.border)),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${t['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+              Text(['To: ${_assignee(t)}', _dueOf(t) != null ? 'due ${_dueOf(t)}' : 'no due date'].join(' · '),
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+            ]),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(12)),
+            child: Text(status, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ alerts
+
+/// The people behind one alert, each with where they were and a call button.
+class AlertPeopleScreen extends StatelessWidget {
+  const AlertPeopleScreen({super.key, required this.title, required this.people, required this.members});
+
+  final String title;
+
+  /// As the alert sends them: names, or {name, phone, place…}.
+  final List<dynamic> people;
+
+  /// Today's team from the dashboard call, to find a phone number and place when the alert gives only names.
+  final List<Map<String, dynamic>> members;
+
+  Map<String, dynamic>? _member(String name) {
+    for (final m in members) {
+      final who = m['employee'] is Map ? '${(m['employee'] as Map)['name']}' : '${m['name'] ?? ''}';
+      if (who.toLowerCase() == name.toLowerCase()) return m;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$title (${people.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          const Text('Today', style: TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+      body: people.isEmpty
+          ? const Center(child: Text('Nobody here.', style: TextStyle(color: AppColors.muted)))
+          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+              for (final p in people)
+                Builder(builder: (context) {
+                  final name = p is Map ? '${p['name'] ?? (p['employee'] is Map ? (p['employee'] as Map)['name'] : '')}' : '$p';
+                  final m = _member(name);
+                  String? pick(List<String> keys) {
+                    for (final k in keys) {
+                      final v = (p is Map ? p[k] : null) ?? m?[k];
+                      if (v != null && v != false && '$v'.isNotEmpty) return v is Map ? '${v['name'] ?? ''}' : '$v';
+                    }
+                    return null;
+                  }
+                  final phone = pick(['phone', 'mobile']);
+                  final place = pick(['place', 'location', 'last_seen']);
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      CircleAvatar(child: Text(name.isEmpty ? '?' : name[0].toUpperCase())),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          if (place != null) Text(place, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                        ]),
+                      ),
+                      if (phone != null)
+                        IconButton.filledTonal(
+                          tooltip: 'Call $name',
+                          icon: const Icon(Icons.call_rounded),
+                          onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+                        ),
+                    ]),
+                  );
+                }),
+            ]),
     );
   }
 }

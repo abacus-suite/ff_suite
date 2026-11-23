@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'format.dart';
+import 'pdf_download.dart' show saveFileToDownloads;
 import 'services.dart';
 import 'theme.dart';
 
@@ -113,23 +114,8 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     final name = _normalizedFilename;
 
     try {
-      if (Platform.isAndroid) {
-        // 1. Android MediaStore insertion (official Android way)
-        try {
-          await const MethodChannel('ff/whatsapp').invokeMethod<bool>('saveToDownloads', {
-            'name': name,
-            'bytes': _bytes,
-          });
-        } catch (_) {}
-
-        // 2. Direct write to public Download directory
-        try {
-          final publicDownload = Directory('/storage/emulated/0/Download');
-          if (await publicDownload.exists()) {
-            final file = File('${publicDownload.path}/$name');
-            await file.writeAsBytes(_bytes!);
-          }
-        } catch (_) {}
+      if (Platform.isAndroid && !await saveFileToDownloads(name, _bytes!)) {
+        throw Exception('Could not save $name to Downloads');
       }
 
       if (mounted) {

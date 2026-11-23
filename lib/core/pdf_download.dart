@@ -11,6 +11,30 @@ import 'theme.dart';
 
 export 'pdf_preview_screen.dart';
 
+/// Saves [bytes] as [name] in the phone's Downloads folder (MediaStore on Android 10+, a plain file on older
+/// phones). True when the file is there.
+Future<bool> saveFileToDownloads(String name, List<int> bytes, {String mime = 'application/pdf'}) async {
+  if (!Platform.isAndroid) return false;
+  try {
+    final ok = await const MethodChannel('ff/whatsapp').invokeMethod<bool>('saveToDownloads', {
+      'name': name,
+      'bytes': Uint8List.fromList(bytes),
+      'mime': mime,
+    });
+    if (ok == true) return true;
+  } catch (_) {
+    // Older build without the native call: try the folder directly.
+  }
+  try {
+    final dir = Directory('/storage/emulated/0/Download');
+    if (!await dir.exists()) return false;
+    await File('${dir.path}/$name').writeAsBytes(bytes, flush: true);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Downloads a PDF from an authenticated backend API endpoint and registers it
 /// directly into the device's public Downloads directory via Android MediaStore,
 /// so it immediately appears in the phone's native Downloads & Files apps.
@@ -54,28 +78,8 @@ Future<File?> downloadAndSavePdf(
 
     final bytes = response.bodyBytes;
 
-    // 1. Android MediaStore insertion (official Android way to register in system Downloads)
-    if (Platform.isAndroid) {
-      try {
-        await const MethodChannel('ff/whatsapp').invokeMethod<bool>('saveToDownloads', {
-          'name': normalizedName,
-          'bytes': bytes,
-        });
-      } catch (_) {
-        // Fallback to POSIX write below
-      }
-    }
-
-    // 2. Direct write to public Download directory (for older Android / direct file explorers)
-    if (Platform.isAndroid) {
-      try {
-        final publicDownload = Directory('/storage/emulated/0/Download');
-        if (await publicDownload.exists()) {
-          final file = File('${publicDownload.path}/$normalizedName');
-          await file.writeAsBytes(bytes);
-        }
-      } catch (_) {}
-    }
+    final saved = await saveFileToDownloads(normalizedName, bytes);
+    if (!saved && Platform.isAndroid) throw Exception('Could not save $normalizedName to Downloads');
 
     // 3. Cache in temp directory for SharePlus
     final tempDir = await getTemporaryDirectory();

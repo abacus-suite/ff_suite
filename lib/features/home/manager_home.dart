@@ -29,6 +29,29 @@ String initials(String name) {
 
 List<Map<String, dynamic>> _rows(dynamic v) => ((v as List?) ?? []).cast<Map<String, dynamic>>();
 
+/// The people in one box of the `attendance` block of `/api/v1/team/home` ({count, people}, a list, or
+/// "leave" sent as "on_leave"); null when the box is only a number. Someone on leave who checked in and
+/// worked is Present only, so anyone also listed under Present is left out of On Leave.
+List<Map<String, dynamic>>? attendancePeople(Map att, String key) {
+  dynamic box(String k) => att[k] ?? (k == 'leave' ? att['on_leave'] : null);
+  List? list(dynamic b) => b is List ? b : (b is Map ? b['people'] as List? : null);
+  final people = list(box(key))?.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+  if (people == null || key != 'leave') return people;
+  final present = list(box('present'));
+  if (present == null) return people;
+  String who(Map p) => '${p['employee_id'] ?? p['id'] ?? p['name']}';
+  final working = {for (final p in present.whereType<Map>()) who(p)};
+  return people.where((p) => !working.contains(who(p))).toList();
+}
+
+/// How many people the server lists both On Leave and Present: they come off the On Leave number.
+int workingOnLeave(Map att) {
+  dynamic leave = att['leave'] ?? att['on_leave'];
+  final all = leave is List ? leave : (leave is Map ? leave['people'] as List? : null);
+  final kept = attendancePeople(att, 'leave');
+  return all == null || kept == null ? 0 : all.length - kept.length;
+}
+
 /// Manager Mode Home: the team today, approvals, beat plan summary, target, overdue, the tasks I gave,
 /// alerts, and the live map at the bottom.
 class ManagerHome extends StatefulWidget {
@@ -781,12 +804,13 @@ class _PeopleScreenState extends State<PeopleScreen> {
     dynamic box(String k) => att[k] ?? (k == 'leave' ? att['on_leave'] : null);
     int count(String k) {
       final b = box(k);
-      if (b is num) return b.toInt();
-      if (b is List) return b.length;
-      if (b is Map) return (b['count'] as num?)?.toInt() ?? ((b['people'] as List?)?.length ?? 0);
+      final off = k == 'leave' ? workingOnLeave(att) : 0;
+      if (b is num) return (b.toInt() - off).clamp(0, 1 << 30);
+      if (b is List) return b.length - off;
+      if (b is Map) return (((b['count'] as num?)?.toInt() ?? ((b['people'] as List?)?.length ?? 0)) - off).clamp(0, 1 << 30);
       return 0;
     }
-    final people = _rows(box(_tab) is List ? box(_tab) : (box(_tab) as Map?)?['people']);
+    final people = attendancePeople(att, _tab) ?? const <Map<String, dynamic>>[];
     const names = {'present': 'Present', 'late': 'Late', 'absent': 'Absent', 'leave': 'On Leave'};
     const tints = {'present': _green, 'late': _orange, 'absent': _red, 'leave': _sky};
     final subtitle = _date != null ? _date! : (_period == 'today' ? 'Today' : _period);
@@ -864,9 +888,9 @@ class _PeopleScreenState extends State<PeopleScreen> {
                                       child: const Text('Late',
                                           style: TextStyle(color: _orange, fontWeight: FontWeight.w800, fontSize: 11)),
                                     ),
-                                  if (p['phone'] != null)
+                                  if (latestPhone(p) != null)
                                     InkWell(
-                                      onTap: () => launchUrl(Uri(scheme: 'tel', path: '${p['phone']}')),
+                                      onTap: () => launchUrl(Uri(scheme: 'tel', path: latestPhone(p))),
                                       child: Container(
                                         width: 38,
                                         height: 38,

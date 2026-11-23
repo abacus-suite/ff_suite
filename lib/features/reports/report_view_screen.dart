@@ -7,6 +7,8 @@ import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/group_kit.dart';
 import 'report_views.dart';
+import '../../widgets/documents.dart';
+import '../tasks/assign_screens.dart' show isMerchandiser;
 import 'summary_drill.dart';
 import '../../widgets/skeleton.dart';
 
@@ -32,8 +34,11 @@ class ReportViewScreen extends StatefulWidget {
 class _ReportViewScreenState extends State<ReportViewScreen> {
   late DateTimeRange _range;
   String _period = 'month';
-  String _member = 'me';
+  /// Manager Mode is the team's report (not the manager's own); Employee Mode is the person's own.
+  late String _member = _manager ? 'team' : 'me';
   String _groupBy = 'none';
+
+  bool get _manager => widget.canTeam && Services.managerMode.value;
   late String _by = _splits.isEmpty
       ? ''
       : widget.canTeam && _splits.any((x) => x['key'] == 'employee')
@@ -84,6 +89,8 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         'start': fmtDate(_range.start),
         'end': fmtDate(_range.end),
         'member': _member,
+        // Tells the server to leave the manager's own rows out of a team report.
+        'mode': _manager ? 'manager' : 'employee',
         if (_by.isNotEmpty) 'by': _by,
       };
 
@@ -146,9 +153,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         builder: (context, controller) => ListView(
           controller: controller,
           children: [
-            _memberOption(sheet, 'me', Icons.person_rounded, 'Only me'),
-            _memberOption(
-                sheet, 'team', Icons.groups_rounded, 'Me and my whole team'),
+            _memberOption(sheet, 'team', Icons.groups_rounded, 'Whole team'),
             const Divider(),
             for (final m in widget.members)
               _memberOption(sheet, '${m['id']}', Icons.person_outline_rounded,
@@ -183,16 +188,43 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
 
   String get _memberLabel => switch (_member) {
         'me' => 'Only me',
-        'team' => 'Me + team',
+        'team' => 'Whole team',
         _ =>
           '${widget.members.where((m) => '${m['id']}' == _member).firstOrNull?['name'] ?? 'Employee'}',
       };
 
+  /// Manager Mode: whose report to download – the whole team or one sales employee. Null when closed.
+  Future<String?> _chooseDownloadFor() => showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          builder: (context, controller) => ListView(controller: controller, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Download report for', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            ),
+            _memberOption(sheet, 'team', Icons.groups_rounded, 'Whole team'),
+            const Divider(),
+            for (final m in widget.members.where((m) => !isMerchandiser(m)))
+              _memberOption(sheet, '${m['id']}', Icons.person_outline_rounded, '${m['name']}', subtitle: m['code'] as String?),
+          ]),
+        ),
+      );
+
   Future<void> _export() async {
+    final query = {..._query};
+    if (_manager) {
+      final who = await _chooseDownloadFor();
+      if (who == null || !mounted) return;
+      query['member'] = who;
+    }
     setState(() => _exporting = true);
     try {
       final result = await Services.api
-              .post('/api/v1/reports/${widget.report['key']}/export', _query)
+              .post('/api/v1/reports/${widget.report['key']}/export', query)
           as Map<String, dynamic>;
       final url = Uri.parse(await Services.api.url('${result['path']}'));
       // The phone's browser saves the .xlsx to Downloads and offers to open it.
@@ -782,7 +814,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
                           color: AppColors.muted, fontSize: 12.5)),
                 ),
                 // Only in Manager Mode: in employee mode (a manager too) the report is the person's own.
-                if (widget.canTeam && Services.managerMode.value)
+                if (_manager)
                   ActionChip(
                     avatar: const Icon(Icons.people_alt_rounded,
                         size: 16, color: AppColors.primary),
@@ -860,7 +892,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
             if (row[c['key']] != null && row[c['key']] != '')
               ('${c['key']}', _format(c, row[c['key']]), '${c['label']}'),
         ];
-        return EmployeeSummaryCard(
+        final card = EmployeeSummaryCard(
           row: {'employee': _format(headline, row[headline['key']])},
           currency: currency,
           saleWord: saleWord,
@@ -873,8 +905,43 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
           figures: shown,
           plain: true,
         );
+        final files = _attachments(row);
+        if (files == null) return card;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          card,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+            child: Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final f in files)
+                ActionChip(
+                  avatar: const Icon(Icons.photo_library_rounded, size: 16, color: AppColors.primary),
+                  label: Text(f.count == null ? f.label : '${f.label} (${f.count})'),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _AttachmentsScreen(
+                        title: '${_format(headline, row[headline['key']])} · ${f.label}', model: f.model, id: f.id),
+                  )),
+                ),
+            ]),
+          ),
+        ]);
       },
     );
+  }
+
+  /// The photos and documents behind a row: `attachments: [{label, model, id, count}]` or one
+  /// `{model, id, count}`. Null when the row has none.
+  List<({String label, String model, int id, int? count})>? _attachments(Map<String, dynamic> row) {
+    final raw = row['attachments'];
+    final list = raw is List ? raw : (raw is Map ? [raw] : const []);
+    final out = <({String label, String model, int id, int? count})>[];
+    for (final a in list.whereType<Map>()) {
+      final model = asText(a['model']);
+      final id = a['id'];
+      final count = (a['count'] as num?)?.toInt();
+      if (model == null || id is! int || count == 0) continue;
+      out.add((label: asText(a['label']) ?? 'Photos', model: model, id: id, count: count));
+    }
+    return out.isEmpty ? null : out;
   }
 
   Widget _table(List<Map<String, dynamic>> columns, List<Map<String, dynamic>> rows, Map<String, dynamic> totals,
@@ -940,4 +1007,19 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
       ],
     );
   }
+}
+
+/// Every photo and document uploaded for one report row (a visit's stock, outlet and bottle photos, a bill…).
+class _AttachmentsScreen extends StatelessWidget {
+  const _AttachmentsScreen({required this.title, required this.model, required this.id});
+
+  final String title;
+  final String model;
+  final int id;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        body: ListView(padding: const EdgeInsets.all(16), children: [DocumentGallery(model: model, id: id)]),
+      );
 }

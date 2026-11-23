@@ -17,7 +17,11 @@ List<Map<String, dynamic>> _rows(dynamic v) => ((v as List?) ?? []).cast<Map<Str
 
 /// Team Beat Plan: the day's (or week's, or month's) totals, each person, and one person's outlets.
 class TeamBeatPlanScreen extends StatefulWidget {
-  const TeamBeatPlanScreen({super.key});
+  const TeamBeatPlanScreen({super.key, this.only});
+
+  /// Opened from one box of the Home summary ('planned', 'visited', 'pending' or 'cancelled'): the page is
+  /// only that list, without the summary or the status chips. Null opens the whole beat plan (View All).
+  final String? only;
 
   @override
   State<TeamBeatPlanScreen> createState() => _TeamBeatPlanScreenState();
@@ -27,7 +31,8 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
   String _range = 'today';
   DateTime? _custom;
   int? _member;
-  String _status = 'all';
+  late String _status = widget.only == null || widget.only == 'planned' ? 'all' : widget.only!;
+  String _search = '';
   Map<String, dynamic>? _data;
   String? _error;
 
@@ -134,19 +139,37 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
     for (final m in members) {
       if (m['id'] == _member) picked = m;
     }
-    final outletsShown = outlets.where((o) => _status == 'all' || o['status'] == _status).toList();
+    final only = widget.only;
+    final q = _search.trim().toLowerCase();
+    bool matches(Map<String, dynamic> o) =>
+        q.isEmpty ||
+        '${(o['outlet'] as Map?)?['name'] ?? ''}'.toLowerCase().contains(q) ||
+        '${(o['employee'] as Map?)?['name'] ?? ''}'.toLowerCase().contains(q);
+    final outletsShown = outlets.where((o) => (_status == 'all' || o['status'] == _status) && matches(o)).toList();
     final peopleShown = people.where((p) {
-      if (_status == 'all') return true;
-      final n = ((p[_status] as num?) ?? 0).toInt();
-      return n > 0;
+      final key = only ?? _status;
+      if (key == 'all') return true;
+      final n = ((p[key] as num?) ?? 0).toInt();
+      return n > 0 && (q.isEmpty || '${(p['employee'] as Map?)?['name'] ?? ''}'.toLowerCase().contains(q));
     }).toList();
+    // From a Home box: the outlets in that state across the team when the server sends them, otherwise the
+    // people who have any.
+    final showOutlets = _member != null || (only != null && outlets.isNotEmpty);
+    const names = {'planned': 'Planned', 'visited': 'Visited', 'pending': 'Pending', 'cancelled': 'Cancelled'};
+    final rangeLabel = _custom != null
+        ? fmtDate(_custom!)
+        : switch (_range) { 'week' => 'This week', 'month' => 'This month', _ => 'Today' };
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
         backgroundColor: _bg,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Team Beat Plan', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
-          Text(_member == null ? 'Opened from the summary' : 'Employee selected',
+          Text(only == null ? 'Team Beat Plan' : '${names[only]} (${(summary[only] as num?) ?? 0})',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          Text(
+              only != null
+                  ? 'Team · $rangeLabel · opened from “${names[only]}”'
+                  : (_member == null ? 'Opened from the summary' : 'Employee selected'),
               style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
       ),
@@ -217,9 +240,22 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    _summaryCard(picked != null ? '${picked['name']}' : 'All employees', summary),
-                    const SizedBox(height: 12),
-                    SingleChildScrollView(
+                    if (only != null)
+                      TextField(
+                        onChanged: (v) => setState(() => _search = v),
+                        decoration: InputDecoration(
+                          hintText: 'Search outlet or employee…',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          filled: true,
+                          fillColor: Colors.white,
+                          isDense: true,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      )
+                    else ...[
+                      _summaryCard(picked != null ? '${picked['name']}' : 'All employees', summary),
+                      const SizedBox(height: 12),
+                      SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [
                         for (final (k, label) in [
@@ -237,12 +273,13 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
                           ),
                       ]),
                     ),
+                    ],
                     const SizedBox(height: 10),
-                    if (_member == null)
+                    if (!showOutlets)
                       for (final p in peopleShown) _personCard(p)
                     else
                       for (final o in outletsShown) _outletCard(o),
-                    if ((_member == null ? peopleShown : outletsShown).isEmpty)
+                    if ((!showOutlets ? peopleShown : outletsShown).isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(30),
                         child: Center(child: Text('Nothing here.', style: TextStyle(color: AppColors.muted))),
@@ -312,9 +349,16 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${(o['outlet'] as Map)['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
             Text(
-                status == 'visited' && o['visited_at'] != null
-                    ? 'Visited ${fmtTime(o['visited_at'])}'
-                    : status == 'cancelled' ? 'Cancelled' : 'Not visited yet',
+                [
+                  // Team-wide lists say whose outlet it is (and which beat) when the server sends it.
+                  if ((o['employee'] as Map?)?['name'] != null) '${(o['employee'] as Map)['name']}',
+                  if (status == 'visited' && o['visited_at'] != null)
+                    'Visited ${fmtTime(o['visited_at'])}'
+                  else if (status != 'cancelled' && o['beat'] is Map)
+                    'Beat ${(o['beat'] as Map)['code'] ?? (o['beat'] as Map)['name']}'
+                  else
+                    status == 'cancelled' ? 'Cancelled' : 'Not visited yet',
+                ].join(' · '),
                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ]),
         ),

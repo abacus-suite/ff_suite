@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/format.dart';
 import '../../core/geo.dart';
 import '../../core/services.dart';
 import '../../core/theme.dart';
@@ -84,13 +85,7 @@ class _TeamAttendanceScreenState extends State<TeamAttendanceScreen> {
     return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
   }
 
-  String? _phone(Map<String, dynamic> m) {
-    final e = (m['employee'] as Map).cast<String, dynamic>();
-    for (final v in [e['phone'], e['mobile'], e['mobile_phone'], m['phone'], m['mobile']]) {
-      if (v is String && v.trim().isNotEmpty) return v.trim();
-    }
-    return null;
-  }
+  String? _phone(Map<String, dynamic> m) => latestPhone(m);
 
   String _detail(Map<String, dynamic> m) {
     final inAt = _time(m['check_in'] ?? m['punched_in_at'] ?? m['first_in']);

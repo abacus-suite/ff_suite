@@ -9,6 +9,7 @@ import '../attendance/overtime_screen.dart' show decideOvertime, overtimeCard;
 import '../attendance/regularisation_screen.dart' show reasons;
 import '../../widgets/documents.dart';
 import '../../widgets/skeleton.dart';
+import 'note_flow_screen.dart';
 
 /// One quick-access place for everything a manager has to decide, sorted into categories with the
 /// number waiting on each. Tap a category to see only its requests.
@@ -28,12 +29,46 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   String? _error;
   final Set<String> _busy = {};
 
+  /// The two review flows behind the "Outlet to Distributor" and "Distributor to Kumbayah" tiles; null while the
+  /// server has no such call (then the tiles still open the old notes and returns approvals).
+  final Map<String, Map<String, dynamic>?> _flows = {};
+  static const _flowOf = {'notes': 'outlet_distributor', 'returns': 'distributor_kumbayah'};
+
+  /// Distributor payments are approved by the distributor; here the manager only reviews them.
+  static const _reviewOnly = {'handovers', 'deposits'};
+
+  /// "Distributor approved" or "Waiting for distributor", from the server's state.
+  static String _distributorStatus(Map<String, dynamic> r) {
+    final label = asText(r['status_label'] ?? r['distributor_status']);
+    if (label != null) return label;
+    final s = '${r['distributor_state'] ?? r['state'] ?? ''}'.toLowerCase();
+    if (s == 'rejected') return 'Rejected by distributor';
+    return const {'confirmed', 'approved', 'received', 'done'}.contains(s) ? 'Distributor approved' : 'Waiting for distributor';
+  }
+
+  /// Marks a payment as seen by this manager (the circle turns green). The decision stays with the distributor.
+  Future<bool> _review(String kind, Map<String, dynamic> row) async {
+    if (row['reviewed'] == true) return true;
+    setState(() => row['reviewed'] = true);
+    try {
+      await Services.outbox.submit('/api/v1/${kind == 'handover' ? 'handovers' : 'deposits'}/${row['id']}/review',
+          {'uuid': const Uuid().v4(), 'reviewed': true});
+      return true;
+    } catch (e) {
+      if (mounted) {
+        setState(() => row['reviewed'] = false);
+        showProblem(context, e.toString());
+      }
+      return false;
+    }
+  }
+
   /// key, title, one line about it, icon, colour
   static const _kinds = <(String, String, String, IconData, Color)>[
     ('beats', 'New Beat', 'Beats drawn in the app', Icons.route_rounded, Color(0xFF9333EA)),
-    ('contacts', 'New Onboarded Outlets', 'Outlets added in the field', Icons.storefront_rounded, Color(0xFF0D9488)),
-    ('notes', 'Debit / Credit Notes', 'Samples, free goods, damage, margin', Icons.request_quote_rounded, Color(0xFFD97706)),
-    ('returns', 'Returns', 'Damaged and returned stock', Icons.assignment_return_rounded, Color(0xFFDC2626)),
+    ('contacts', 'New Onboarded Outlets', 'Waiting for your review', Icons.storefront_rounded, Color(0xFF0D9488)),
+    ('notes', 'Outlet to Distributor', 'DN · CN · PO / Invoice', Icons.request_quote_rounded, Color(0xFFD97706)),
+    ('returns', 'Distributor to Kumbayah', 'DN · CN · PO / Invoice', Icons.local_shipping_rounded, Color(0xFFDC2626)),
     ('leaves', 'Leave', 'Leave requests', Icons.beach_access_rounded, Color(0xFF0284C7)),
     ('overtime', 'Overtime', 'Hours beyond the shift: approve or change them', Icons.more_time_rounded, Color(0xFFEA580C)),
     ('requests', 'Payment Requests', 'Approve before accounts pay', Icons.request_quote_rounded, Color(0xFF7C3AED)),
@@ -41,8 +76,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     ('expenses', 'Expenses', 'Claims and card expenses', Icons.receipt_long_rounded, Color(0xFFEA580C)),
     ('allowances', 'TA', 'Travel allowance claims', Icons.local_gas_station_rounded, Color(0xFF7C3AED)),
     ('da', 'DA', 'Daily allowance claims', Icons.restaurant_rounded, Color(0xFF0F766E)),
-    ('handovers', 'Payment Handovered', 'Outlet money given to distributors', Icons.handshake_rounded, Color(0xFF0E9F6E)),
-    ('deposits', 'Payment in Hand', 'Cash the team submitted to the office', Icons.account_balance_rounded, Color(0xFF0891B2)),
+    ('handovers', 'Payment Handovered', 'Review only', Icons.handshake_rounded, Color(0xFF0E9F6E)),
+    ('deposits', 'Payment in Hand', 'Review only', Icons.account_balance_rounded, Color(0xFF0891B2)),
     ('access', 'Contact Access', 'Territory, beat or city requests', Icons.lock_open_rounded, Color(0xFF2563EB)),
   ];
 
@@ -73,6 +108,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         _optional(Services.api.get('/api/v1/da/to-approve')),
         _optional(Services.api.get('/api/v1/overtime/to-approve')),
         _optional(Services.api.get('/api/v1/expense-requests/to-approve')),
+        _optional(Services.api.get(NoteFlowScreen.endpoint('outlet_distributor'))),
+        _optional(Services.api.get(NoteFlowScreen.endpoint('distributor_kumbayah'))),
       ]);
       final base = results[0] as Map<String, dynamic>;
       if (!mounted) return;
@@ -91,6 +128,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         _items['da'] = _list(results[10]);
         _items['overtime'] = _list((results[11] as Map?)?['rows']);
         _items['requests'] = _list(results[12]);
+        _flows['outlet_distributor'] = (results[13] as Map?)?.cast<String, dynamic>();
+        _flows['distributor_kumbayah'] = (results[14] as Map?)?.cast<String, dynamic>();
         _error = null;
       });
     } catch (e) {
@@ -100,7 +139,12 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     }
   }
 
-  int _count(String key) => _items[key]?.length ?? 0;
+  int _count(String key) {
+    final flow = _flows[_flowOf[key]];
+    if (flow != null) return NoteFlowScreen.unreviewed(flow);
+    if (_reviewOnly.contains(key)) return (_items[key] ?? const []).where((r) => r['reviewed'] != true).length;
+    return _items[key]?.length ?? 0;
+  }
   int get _total => _kinds.fold(0, (s, k) => s + _count(k.$1));
 
   Future<bool> _decide(String kind, int id, bool approve,
@@ -232,6 +276,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     'regularisation': 'ff.regularisation',
     'leave': 'hr.leave',
     'note': 'ff.distributor.note',
+    'client': 'res.partner',
   };
 
   Widget _card({
@@ -246,6 +291,9 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     String rejectLabel = 'Reject',
     Future<bool> Function(bool approve)? onDecide,
     _Detail? detail,
+    bool reviewOnly = false,
+    bool reviewed = false,
+    String? reviewStatus,
   }) {
     final busy = _busy.contains('$kind-$id');
     Future<bool> go(bool a) => (onDecide ?? (x) => _decide(kind, id, x))(a);
@@ -254,7 +302,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => _ApprovalDetailScreen(
             detail: detail, color: color, icon: icon, approveLabel: approveLabel, rejectLabel: rejectLabel, onDecide: go,
-            documentModel: _documentModels[kind], documentId: id),
+            documentModel: _documentModels[kind], documentId: id, reviewOnly: reviewOnly, reviewed: reviewed),
       ));
     }
 
@@ -295,6 +343,23 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                     child: Text(line, style: const TextStyle(fontSize: 13, color: Color(0xFF334155), height: 1.25)),
                   ),
                 const SizedBox(height: 8),
+                if (reviewOnly)
+                  Row(children: [
+                    Expanded(
+                      child: Text(reviewStatus ?? '',
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: (reviewStatus ?? '').startsWith('Distributor approved') ? AppColors.success : AppColors.warning)),
+                    ),
+                    IconButton(
+                      tooltip: reviewed ? 'Reviewed' : 'Mark as reviewed',
+                      onPressed: reviewed || busy ? null : () => go(true),
+                      icon: Icon(reviewed ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          color: reviewed ? AppColors.success : AppColors.muted),
+                    ),
+                  ])
+                else
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   OutlinedButton(
                     onPressed: busy ? null : () => go(false),
@@ -320,6 +385,48 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         ]),
       ),
     );
+  }
+
+  /// Text of an Odoo value: a name for a many2one ({id, name} or [id, name]), null for false / empty.
+  static String? _txt(dynamic v) {
+    if (v is Map) return asText(v['name']);
+    if (v is List && v.length == 2 && v[0] is int) return asText(v[1]);
+    return asText(v);
+  }
+
+  /// The outlets on a beat, each {name, area}: `outlets` (or `customers`) from the server.
+  static List<Map<String, dynamic>> _beatOutlets(Map<String, dynamic> b) =>
+      (((b['outlets'] ?? b['customers']) as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+
+  /// The beat's areas: `area` / `areas` from the server, else the areas of its outlets.
+  static String? _beatAreas(Map<String, dynamic> b) {
+    final sent = b['areas'] is List ? (b['areas'] as List).map(_txt).whereType<String>().join(', ') : _txt(b['area']);
+    if (sent != null && sent.isNotEmpty) return sent;
+    final fromOutlets = {for (final o in _beatOutlets(b)) if (_txt(o['area']) != null) _txt(o['area'])!};
+    return fromOutlets.isEmpty ? null : fromOutlets.join(', ');
+  }
+
+  static String _beatRecurrence(Map<String, dynamic> b) {
+    final r = '${b['recurrence'] ?? b['route_type'] ?? ''}'.toLowerCase();
+    if (r.contains('one') || r == 'once') return 'One-time';
+    if (r.contains('recur') || r.contains('repeat') || r.contains('weekly')) return 'Recurring';
+    return _txt(b['recurrence'] ?? b['route_type']) ?? '-';
+  }
+
+  static String _beatRepeat(Map<String, dynamic> b) {
+    final days = (b['repeat_days'] is List ? b['repeat_days'] as List : const []).map(_txt).whereType<String>().toList();
+    final repeat = b['repeat'] == true || days.isNotEmpty;
+    if (b['repeat'] == null && days.isEmpty) return '-';
+    return repeat ? 'Yes${days.isEmpty ? '' : ' – ${days.join(', ')}'}' : 'No';
+  }
+
+  /// The leave's approval order. The server's steps when it sends them; otherwise the rule: manager, then HR.
+  static List<String> _leaveSteps(Map<String, dynamic> l) {
+    final steps = (((l['approval'] as Map?)?['steps'] as List?) ?? []).whereType<Map>().toList();
+    if (steps.isEmpty) return const ['1. You (manager)', '2. HR – sees it only after you approve'];
+    return [
+      for (final (i, st) in steps.indexed) '${i + 1}. ${st['name']} · ${st['approver'] ?? ''} · ${st['state']}',
+    ];
   }
 
   /// The cards of one category.
@@ -379,15 +486,16 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
               color: color,
               title: '${(h['distributor'] as Map?)?['name'] ?? ''}',
               amount: fmtMoney(h['amount'] as num?, h['currency'] as String?),
-              approveLabel: 'Confirm',
+              reviewOnly: true,
+              reviewed: h['reviewed'] == true,
+              reviewStatus: _distributorStatus(h),
               lines: [
                 'From ${(h['employee'] as Map?)?['name'] ?? ''} · ${h['count']} collection(s) · ${fmtTime(h['date'])}',
                 for (final p in ((h['payments'] as List?) ?? []).cast<Map<String, dynamic>>().take(5))
                   '• ${(p['outlet'] as Map?)?['name']} ${fmtMoney(p['amount'] as num?, p['currency'] as String?)}',
                 if (asText(h['reference']) != null) 'Reference ${h['reference']}',
               ],
-              onDecide: (a) => _decide('handover', h['id'] as int, a,
-                  path: '/api/v1/handovers/${h['id']}/${a ? 'confirm' : 'reject'}', payload: {'uuid': const Uuid().v4()}),
+              onDecide: (_) => _review('handover', h),
             ),
         ];
       case 'deposits':
@@ -401,10 +509,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
               color: color,
               title: '${(d['employee'] as Map?)?['name'] ?? d['name']}',
               amount: fmtMoney(d['amount'] as num?, d['currency'] as String?),
-              approveLabel: 'Received',
+              reviewOnly: true,
+              reviewed: d['reviewed'] == true,
+              reviewStatus: _distributorStatus(d),
               lines: ['${d['name']} · ${d['count']} collection(s) · ${fmtTime(d['submitted_at'])}', if (asText(d['reference']) != null) 'Slip ${d['reference']}'],
-              onDecide: (a) => _decide('deposit', d['id'] as int, a,
-                  path: '/api/v1/deposits/${d['id']}/${a ? 'receive' : 'reject'}', payload: {'uuid': const Uuid().v4()}),
+              onDecide: (_) => _review('deposit', d),
             ),
         ];
       case 'access':
@@ -455,13 +564,33 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           for (final b in rows)
             _card(
               kind: 'beat',
-              detail: _Detail(title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}', status: 'Waiting for you', amount: null, facts: [if (b['delete_requested'] == true) ('Request', 'Delete this beat'), if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'), ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'), ('City', '${b['city'] ?? '-'}'), ('Type', '${b['route_type'] ?? '-'}'), ('Customers', '${b['customer_count']}'), ('Code', '${b['code'] ?? '-'}')], lineHead: const [], lines: const [], note: null, steps: const []),
+              detail: _Detail(
+                  title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}',
+                  status: 'Waiting for you',
+                  amount: null,
+                  facts: [
+                    if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
+                    if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
+                    ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
+                    if (_txt(b['requested_on'] ?? b['create_date']) != null) ('Asked on', fmtTime(b['requested_on'] ?? b['create_date'])),
+                    ('Beat code', _txt(b['code']) ?? '-'),
+                    ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
+                    ('Area', _beatAreas(b) ?? '-'),
+                    ('Outlets', '${b['outlet_count'] ?? b['customer_count'] ?? _beatOutlets(b).length}'),
+                    ('One-time / Recurring', _beatRecurrence(b)),
+                    ('Repeat', _beatRepeat(b)),
+                  ],
+                  lineHead: const ['Outlet', 'Area'],
+                  lines: [for (final o in _beatOutlets(b)) [_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '']],
+                  note: null,
+                  steps: const []),
               id: b['id'] as int,
               icon: b['delete_requested'] == true ? Icons.delete_outline_rounded : Icons.route_rounded,
               color: color,
               title: b['delete_requested'] == true ? 'Delete: ${b['name']}' : '${b['name']}',
               lines: [
-                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? ''}',
+                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? ''}${_txt(b['code']) != null ? ' · ${b['code']}' : ''}',
+                if (_txt(b['requested_on'] ?? b['create_date']) != null) 'Asked on ${fmtTime(b['requested_on'] ?? b['create_date'])}',
                 if (b['delete_requested'] == true) 'Upcoming planned days: ${b['delete_note'] ?? 'none'}',
                 '${b['customer_count']} customers${b['city'] != null ? ' · ${b['city']}' : ''}',
               ],
@@ -473,7 +602,27 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           for (final c in rows)
             _card(
               kind: 'client',
-              detail: _Detail(title: '${c['name']}', status: 'Waiting for you', amount: null, facts: [('Added by', '${(c['added_by'] as Map?)?['name'] ?? '-'}'), ('Added on', fmtTime(c['added_at'])), ('Contact type', '${(c['category'] as Map?)?['name'] ?? c['category_type'] ?? '-'}'), ('Address', '${c['address'] ?? '-'}'), ('Phone', '${c['phone'] ?? '-'}'), ('GPS', c['lat'] != null ? 'Location captured' : 'No location')], lineHead: const [], lines: const [], note: null, steps: const []),
+              approveLabel: 'Accept',
+              detail: _Detail(title: '${c['name']}', status: 'Waiting for review', amount: null, facts: [
+                ('Submitted by', '${(c['added_by'] as Map?)?['name'] ?? '-'}'),
+                ('Added on', fmtTime(c['added_at'])),
+                ('Status', _txt(c['status_label']) ?? 'New Lead – waiting'),
+                ('Category', _txt(c['category']) ?? _txt(c['category_type']) ?? '-'),
+                if (_txt(c['gstin'] ?? c['vat']) != null) ('GSTIN', _txt(c['gstin'] ?? c['vat'])!),
+                if (_txt(c['region']) != null) ('Region', _txt(c['region'])!),
+                if (_txt(c['district']) != null || _txt(c['territory']) != null)
+                  ('District / Territory', [_txt(c['district']), _txt(c['territory'])].whereType<String>().join(' · ')),
+                if (_txt(c['distributor']) != null) ('Distributor', _txt(c['distributor'])!),
+                if (_txt(c['mrp_category']) != null) ('MRP category', _txt(c['mrp_category'])!),
+                if (_txt(c['scheme']) != null || _txt(c['margin']) != null)
+                  ('Scheme · Margin', '${_txt(c['scheme']) ?? '-'} · ${_txt(c['margin']) ?? '-'}'),
+                if (c['swiggy'] != null || c['zomato'] != null)
+                  ('Swiggy · Zomato', '${c['swiggy'] == true ? 'Yes' : 'No'} · ${c['zomato'] == true ? 'Yes' : 'No'}'),
+                if (_txt(c['onboarded_date']) != null) ('Onboarded date', _txt(c['onboarded_date'])!),
+                ('Address', '${c['address'] ?? '-'}'),
+                ('Phone', '${c['phone'] ?? '-'}'),
+                ('GPS', c['lat'] != null ? 'Location captured' : 'No location'),
+              ], lineHead: const [], lines: const [], note: 'The outlet becomes Onboarded only after you accept it.', steps: const []),
               id: c['id'] as int,
               icon: Icons.storefront_rounded,
               color: color,
@@ -491,7 +640,16 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           for (final e in rows)
             _card(
               kind: 'expense',
-              detail: _Detail(title: '${(e['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: fmtMoney(e['amount'] as num?, e['currency'] as String?), facts: [('Category', '${(e['category'] as Map?)?['name'] ?? '-'}'), ('Date', '${e['date']}'), ('Contact', '${(e['contact'] as Map?)?['name'] ?? '-'}'), ('Receipts', '${e['receipt_count']}'), ('Claimed', fmtMoney(e['amount'] as num?, e['currency'] as String?))], lineHead: const [], lines: const [], note: asText(e['note']), steps: const []),
+              detail: _Detail(title: '${(e['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: fmtMoney(e['amount'] as num?, e['currency'] as String?), facts: [
+                ('Category', _txt(e['category']) ?? '-'),
+                ('Sub category', _txt(e['sub_category']) ?? '-'),
+                ('Date', '${e['date']}'),
+                ('Amount', fmtMoney(e['amount'] as num?, e['currency'] as String?)),
+                ('Description', _txt(e['description']) ?? _txt(e['note']) ?? '-'),
+                if (_txt(e['submitted_at'] ?? e['create_date']) != null) ('Sent', fmtTime(e['submitted_at'] ?? e['create_date'])),
+                if (_txt(e['contact']) != null) ('Contact', _txt(e['contact'])!),
+                ('Attachments', '${e['receipt_count'] ?? 0}'),
+              ], lineHead: const [], lines: const [], note: null, steps: const []),
               onDecide: (approve) => _decideExpense(e, approve),
               id: e['id'] as int,
               icon: Icons.receipt_long_rounded,
@@ -499,7 +657,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
               title: '${(e['employee'] as Map?)?['name'] ?? ''}',
               amount: fmtMoney(e['amount'] as num?, e['currency'] as String?),
               lines: [
-                '${(e['category'] as Map?)?['name'] ?? ''} · ${e['date']}',
+                [_txt(e['category']), _txt(e['sub_category']), '${e['date']}'].whereType<String>().join(' · '),
+                if (_txt(e['description']) != null) _txt(e['description'])!,
                 if ((e['contact'] as Map?)?['name'] != null) 'Contact: ${(e['contact'] as Map)['name']}',
                 '${e['receipt_count']} receipt(s)${e['note'] != null ? ' · ${e['note']}' : ''}',
               ],
@@ -530,7 +689,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           for (final l in rows)
             _card(
               kind: 'leave',
-              detail: _Detail(title: '${(l['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: null, facts: [('Type', '${(l['type'] as Map?)?['name'] ?? '-'}'), ('Days', fmtQty(l['days'] as num? ?? 0)), ('From', '${l['from']}'), ('To', '${l['to']}'), ('Half day', l['half_day'] == true ? 'Yes (${l['half_day_period'] ?? ''})' : 'No'), ('Asked on', fmtTime(l['requested_on']))], lineHead: const [], lines: const [], note: asText(l['reason']), steps: [for (final st in (((l['approval'] as Map?)?['steps'] as List?) ?? []).cast<Map<String, dynamic>>()) '${st['name']} · ${st['approver'] ?? ''} · ${st['state']}']),
+              detail: _Detail(title: '${(l['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: null, facts: [('Type', '${(l['type'] as Map?)?['name'] ?? '-'}'), ('Days', fmtQty(l['days'] as num? ?? 0)), ('From', '${l['from']}'), ('To', '${l['to']}'), ('Half day', l['half_day'] == true ? 'Yes (${l['half_day_period'] ?? ''})' : 'No'), ('Asked on', fmtTime(l['requested_on']))], lineHead: const [], lines: const [], note: asText(l['reason']), steps: _leaveSteps(l)),
               id: l['id'] as int,
               icon: Icons.beach_access_rounded,
               color: color,
@@ -539,6 +698,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                 '${(l['type'] as Map?)?['name'] ?? ''} · ${fmtQty(l['days'] as num? ?? 0)} days',
                 '${l['from']}${l['to'] != l['from'] ? ' to ${l['to']}' : ''}',
                 if (asText(l['reason']) != null) '${l['reason']}',
+                if (asText(l['requested_on']) != null) 'Asked on ${fmtTime(l['requested_on'])}',
+                'Approval order: you first, then HR',
               ],
             ),
         ];
@@ -648,7 +809,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return InkWell(
       borderRadius: BorderRadius.circular(20),
       onTap: () async {
-        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ApprovalsScreen(start: k.$1)));
+        final flow = _flowOf[k.$1];
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => flow != null && _flows[flow] != null
+                ? NoteFlowScreen(flow: flow, title: k.$2, data: _flows[flow])
+                : ApprovalsScreen(start: k.$1)));
         _load();
       },
       child: Container(
@@ -779,7 +944,13 @@ class _ApprovalDetailScreen extends StatefulWidget {
     required this.onDecide,
     this.documentModel,
     this.documentId,
+    this.reviewOnly = false,
+    this.reviewed = false,
   });
+
+  /// Review only (distributor payments): one "Mark as reviewed" button instead of Approve / Reject.
+  final bool reviewOnly;
+  final bool reviewed;
 
   /// The request's own uploaded pictures are shown on the page, so the documents can be read before deciding.
   final String? documentModel;
@@ -919,7 +1090,17 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(children: [
+          child: widget.reviewOnly
+              ? SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    onPressed: _busy || widget.reviewed ? null : () => _go(true),
+                    style: FilledButton.styleFrom(backgroundColor: c, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
+                    icon: Icon(widget.reviewed ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded),
+                    label: Text(widget.reviewed ? 'Reviewed by you' : 'Mark as reviewed', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                )
+              : Row(children: [
             Expanded(
               child: SizedBox(
                 height: 52,

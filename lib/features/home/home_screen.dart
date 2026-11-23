@@ -65,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// A manager's choice: their own day, or the team's.
   bool _teamView = false;
-  bool? _lastPunched;
+  bool _modeRestored = false;
 
   /// How many requests wait for this manager, for the number on the Approvals button.
   int _pending = 0;
@@ -165,19 +165,14 @@ class _HomeScreenState extends State<HomeScreen> {
             : Future<dynamic>.value(null),
         _optional(Services.api.get('/api/v1/tracking/my-day')),
         _optional(Services.api.get('/api/v1/visits')),
-        _optional(Services.api.get('/api/v1/tasks', query: {'scope': 'mine', 'state': 'todo,in_progress,done'})),
+        _optional(Services.api.get('/api/v1/tasks', query: {'scope': 'mine', 'state': 'todo,in_progress'})),
       ]);
       final status = results[0] as Map<String, dynamic>;
-      // Manager Mode: checked in opens in the mode last used; checked out is always Employee Mode.
-      if (profile.isManager) {
-        final punched = status['punched_in'] == true;
-        if (!punched) {
-          Services.managerMode.value = false;
-        } else if (_lastPunched != true) {
-          final saved = await Services.storage.read('manager_mode');
-          Services.managerMode.value = saved == '1';
-        }
-        _lastPunched = punched;
+      // Manager Mode: the app opens in the mode last used, checked in or not (switching never needs a check-in).
+      if (profile.isManager && !_modeRestored) {
+        _modeRestored = true;
+        final saved = await Services.storage.read('manager_mode');
+        Services.managerMode.value = saved == '1';
       }
       // While the day is open the app asks now and then whether it still is.
       DutyWatch.instance.update(
@@ -200,37 +195,26 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_topPeriod != _period) unawaited(_reloadTop(_topPeriod));
       if (!mounted) return;
       final todayStr = fmtDate(DateTime.now());
-      final todayData = results[2] as Map<String, dynamic>?;
       final tasksRes = results.length > 6 && results[6] is Map ? results[6] as Map : null;
-      final tasksList = (tasksRes?['tasks'] as List?)?.whereType<Map>().toList() ?? [];
-      final mgrBeatList = (todayData?['tasks_manager'] as List?)?.whereType<Map>().toList() ?? [];
-
-      final byId = <dynamic, Map>{};
-      for (final t in mgrBeatList) {
+      final openTasksList = (tasksRes?['tasks'] as List?)?.whereType<Map>().toList();
+      final todayOpenTasks = openTasksList?.where((t) {
         final due = asText(t['due']);
-        if (due != null && due.startsWith(todayStr)) {
-          byId[t['id']] = t;
-        }
-      }
-      for (final t in tasksList) {
-        final due = asText(t['due']);
-        if (due != null && due.startsWith(todayStr)) {
-          byId[t['id']] = t;
-        }
-      }
-      final todayManagerTasks = byId.values.toList();
-      final totalManagerCount = todayManagerTasks.isNotEmpty
-          ? todayManagerTasks.length
-          : ((todayData?['tasks_manager_count'] as num?)?.toInt() ?? 0);
+        return due != null && due.startsWith(todayStr);
+      }).toList();
+      final openCount = todayOpenTasks?.length ??
+          ((_today?['tasks_manager'] as List?)?.whereType<Map>().where((t) {
+            final due = asText(t['due']);
+            return due != null && due.startsWith(todayStr);
+          }).length ?? ((_today?['tasks_manager_count'] as num?)?.toInt() ?? 0));
       setState(() {
         _status = status;
         _visit = results[1] as Map<String, dynamic>?;
-        _today = todayData;
+        _today = results[2] as Map<String, dynamic>?;
         _sales = results[3] as Map<String, dynamic>?;
         _topRows = null;
         _travel = results[4] as Map<String, dynamic>?;
         _visits = ((results[5] as List?) ?? []).cast<Map<String, dynamic>>();
-        _managerTasksCountState = totalManagerCount;
+        _managerTasksCountState = openCount;
         _error = null;
       });
     } catch (e) {
@@ -636,11 +620,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
       ),
     );
-    if (picked == true && _profile.feature('attendance') && _status?['punched_in'] != true) {
-      // Checked out is always Employee Mode, so there is nothing to switch to until the day is started.
-      if (mounted) showSnack(context, 'Check in first. Manager Mode is available once you are checked in.');
-      return;
-    }
     if (picked != null && picked != Services.managerMode.value) {
       Services.managerMode.value = picked;
       unawaited(Services.storage.write('manager_mode', picked ? '1' : '0'));

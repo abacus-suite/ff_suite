@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format.dart';
 import '../../core/services.dart';
@@ -16,6 +15,8 @@ import '../beat/plan_beat_screen.dart' show PlannedDaysScreen;
 import '../team/my_team_screen.dart' show ManagerEmployeeReportScreen;
 import '../team/employee_report_pages.dart' as lead show EmployeeTasksScreen;
 import 'employee_report_pages.dart';
+import 'employee_box_screen.dart';
+import '../../core/pdf_download.dart' show saveFileToDownloads;
 
 /// Look of one figure: icon and colour by what it counts.
 (IconData, Color) metricLook(String key) => switch (key) {
@@ -450,6 +451,9 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
   List<Map<String, dynamic>> _orders = [];
   List<Map<String, dynamic>> _lateRows = [];
   List<Map<String, dynamic>> _taskRows = [];
+
+  /// The lists behind the other boxes, from `details`: bottles (flavour-wise), outlets, pos, leads, expenses.
+  Map<String, List<Map<String, dynamic>>> _boxRows = {};
   List<String> _territories = [];
   List<String> _routes = [];
 
@@ -569,6 +573,13 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
             },
         ];
         _orders = const [];
+        _boxRows = {
+          'bottles': _rowsOf(details['bottles']),
+          'outlets': _rowsOf(details['outlets']),
+          'pos': _rowsOf(details['pos'] ?? details['pos_to_distributor']),
+          'leads': _rowsOf(details['leads'] ?? details['new_leads']),
+          'expenses': _rowsOf(details['expenses']),
+        };
         _territories = _namesOf(r['territories']);
         _routes = _namesOf(r['routes']);
       });
@@ -757,6 +768,9 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
           ),
       ]);
 
+  void _boxPage(String kind, String title) => _push(EmployeeBoxScreen(
+      kind: kind, title: title, name: widget.name, rangeText: _rangeLabel, rows: _boxRows[kind] ?? const [], currency: _currency));
+
   void _visitsPage() => _push(EmployeeVisitsScreen(name: widget.name, rangeText: _rangeLabel, visits: _visits, orders: _orders));
 
   void _tasksPage() {
@@ -815,18 +829,17 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
         'end': fmtDate(_end),
         'format': format,
       }) as Map<String, dynamic>;
-      final url = Uri.parse(await Services.api.url('${r['path']}'));
+      final path = asText(r['path'] ?? r['url']);
+      if (path == null) throw Exception('The server did not send the report file.');
+      final url = Uri.parse(path.startsWith('http') ? path : await Services.api.url(path));
+      // Fetched with the login (a browser without it cannot open the file).
       final response = await http.get(url, headers: await Services.api.authHeaders());
-      if (response.statusCode != 200) {
-        // Not fetchable from here: let the phone's browser open the link instead.
-        final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-        if (!opened) throw Exception('The report could not be downloaded (${response.statusCode}).');
-        return;
-      }
+      if (response.statusCode != 200) throw Exception('The report could not be downloaded (${response.statusCode}).');
       final dir = await getTemporaryDirectory();
       final safe = widget.name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-      file = File('${dir.path}/Employee_Report_$safe.${format == 'excel' ? 'xlsx' : 'pdf'}');
-      await file.writeAsBytes(response.bodyBytes);
+      final stamp = '${fmtDate(_start)}_${fmtDate(_end)}';
+      file = File('${dir.path}/Employee_Report_${safe}_$stamp.${format == 'excel' ? 'xlsx' : 'pdf'}');
+      await file.writeAsBytes(response.bodyBytes, flush: true);
     } catch (e) {
       if (mounted) showProblem(context, e.toString());
     } finally {
@@ -834,24 +847,19 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
     }
     if (file == null || !mounted) return;
     final mime = format == 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    final sendTo = await _chooseSheet('Send to', 'Choose a contact', [
-      (Icons.send_rounded, AppColors.success, 'share', 'WhatsApp', 'Share the file'),
-      (Icons.download_rounded, AppColors.primary, 'save', 'Save to phone', 'Downloads folder'),
-    ]);
-    if (sendTo == null || !mounted) return;
-    try {
-      if (sendTo == 'save' && Platform.isAndroid) {
-        final target = File('/storage/emulated/0/Download/${file.uri.pathSegments.last}');
-        await file.copy(target.path);
-        if (mounted) showSnack(context, 'Saved to Downloads');
-        return;
-      }
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: mime)],
-        subject: 'Employee report ${widget.name}',
+    final fileName = file.uri.pathSegments.last;
+    final shared = file;
+    void share() => SharePlus.instance.share(ShareParams(files: [XFile(shared.path, mimeType: mime)], subject: 'Employee report ${widget.name}'));
+    // The file goes straight into Downloads; Share is offered on the message.
+    final saved = await saveFileToDownloads(fileName, await file.readAsBytes(), mime: mime);
+    if (!mounted) return;
+    if (saved) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Saved $fileName to Downloads'),
+        action: SnackBarAction(label: 'Share', onPressed: share),
       ));
-    } catch (e) {
-      if (mounted) showProblem(context, e.toString());
+    } else {
+      share();
     }
   }
 
@@ -956,11 +964,16 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
                     _grid([
                       _box(Icons.location_on_rounded, AppColors.primary, 'Visits', planned == null ? '${_n(o['visits'])}' : '${_n(o['visits'])} / ${_n(planned)}', onTap: _visitsPage),
                       _box(Icons.task_alt_rounded, AppColors.success, 'Tasks', '${_n(o['tasks_done'])} / ${_n(o['tasks'])}', onTap: _tasksPage),
-                      _box(Icons.local_drink_rounded, AppColors.primary, 'Bottles sold', '${_n(o['bottles'])}'),
-                      _box(Icons.storefront_rounded, AppColors.success, 'Onboarded outlets', '${_n(o['outlets_onboarded'] ?? o['customers'])}'),
-                      _box(Icons.shopping_cart_rounded, AppColors.warning, 'POs to distributor', '${_n(o['pos'] ?? o['orders'])}'),
-                      _box(Icons.person_add_alt_1_rounded, AppColors.sky, 'New leads', '${_n(o['leads'])}'),
-                      _box(Icons.receipt_long_rounded, AppColors.danger, 'Expenses', _money(o['expenses'] as num?, _currency)),
+                      _box(Icons.local_drink_rounded, AppColors.primary, 'Bottles sold', '${_n(o['bottles'])}',
+                          onTap: () => _boxPage('bottles', 'Bottles sold')),
+                      _box(Icons.storefront_rounded, AppColors.success, 'Onboarded outlets', '${_n(o['outlets_onboarded'] ?? o['customers'])}',
+                          onTap: () => _boxPage('outlets', 'Onboarded outlets')),
+                      _box(Icons.shopping_cart_rounded, AppColors.warning, 'POs to distributor', '${_n(o['pos'] ?? o['orders'])}',
+                          onTap: () => _boxPage('pos', 'POs to distributor')),
+                      _box(Icons.person_add_alt_1_rounded, AppColors.sky, 'New leads', '${_n(o['leads'])}',
+                          onTap: () => _boxPage('leads', 'New leads')),
+                      _box(Icons.receipt_long_rounded, AppColors.danger, 'Expenses', _money(o['expenses'] as num?, _currency),
+                          onTap: () => _boxPage('expenses', 'Expenses')),
                     ]),
                     const SizedBox(height: 8),
                     GradientButton(label: 'Download report (Excel / PDF)', icon: Icons.download_rounded, busy: _downloading, onPressed: _download),

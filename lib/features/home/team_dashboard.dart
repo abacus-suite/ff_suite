@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
@@ -9,7 +11,7 @@ import '../team/team_live_screen.dart';
 import '../team/team_beat_plan_screen.dart';
 import '../team/team_target_screen.dart';
 import 'manager_cards.dart';
-import 'manager_home.dart' show PeopleScreen;
+import 'manager_home.dart' show PeopleScreen, workingOnLeave;
 import 'team_attendance_screen.dart';
 
 /// The manager's Home when "Team" is chosen: who is in, what the team has done, what needs an eye,
@@ -24,7 +26,10 @@ class TeamDashboard extends StatefulWidget {
   State<TeamDashboard> createState() => _TeamDashboardState();
 }
 
-class _TeamDashboardState extends State<TeamDashboard> {
+class _TeamDashboardState extends State<TeamDashboard> with WidgetsBindingObserver {
+  /// Alerts and figures follow what the team does: read again every two minutes while Home is on screen.
+  Timer? _ticker;
+
   /// Today's figures: the beat plan summary, target and alerts. They never follow the chips on the blue card.
   Map<String, dynamic>? _data;
   Map<String, dynamic>? _todayData;
@@ -52,12 +57,27 @@ class _TeamDashboardState extends State<TeamDashboard> {
   void initState() {
     super.initState();
     Services.refresh.addListener(_quiet);
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _quiet();
+        // The cards with their own reads (Tasks assigned by me) follow too.
+        AssignedTasksCard.reload();
+      }
+    });
     _load();
     _loadHome();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _quiet();
+  }
+
+  @override
   void dispose() {
+    _ticker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     Services.refresh.removeListener(_quiet);
     super.dispose();
   }
@@ -136,10 +156,15 @@ class _TeamDashboardState extends State<TeamDashboard> {
     final att = _home?['attendance'];
     if (att is! Map) return null;
     final raw = att[key] ?? (key == 'leave' ? att['on_leave'] : null);
-    if (raw is num) return raw.toInt();
-    if (raw is List) return raw.length;
-    if (raw is Map) return (raw['count'] as num?)?.toInt() ?? (raw['people'] as List?)?.length;
-    return null;
+    // A person on leave who checked in and works is Present only: they come off the On Leave number.
+    final off = key == 'leave' ? workingOnLeave(att) : 0;
+    final n = switch (raw) {
+      num v => v.toInt(),
+      List v => v.length,
+      Map v => (v['count'] as num?)?.toInt() ?? (v['people'] as List?)?.length,
+      _ => null,
+    };
+    return n == null ? null : (n - off).clamp(0, 1 << 30);
   }
 
   /// Today's people from the dashboard call: each marked in, out, absent or on leave, with minutes late.
@@ -199,21 +224,40 @@ class _TeamDashboardState extends State<TeamDashboard> {
             ),
           ),
         );
+    // The calendar and the four periods share one line inside the card: each pill takes an equal part of the
+    // width and its text shrinks to fit, so nothing runs off the edge or needs a swipe.
     Widget chip(String key, String label) {
       final on = _date == null && _period == key;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: ChoiceChip(
-          label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-          selected: on,
-          visualDensity: VisualDensity.compact,
-          onSelected: (_) {
-            setState(() {
-              _period = key;
-              _date = null;
-            });
-            _loadHome();
-          },
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.only(left: 5),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () {
+              setState(() {
+                _period = key;
+                _date = null;
+              });
+              _loadHome();
+            },
+            child: Container(
+              height: 34,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: on ? Colors.white : Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700, color: on ? const Color(0xFF1D4ED8) : Colors.white)),
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -229,9 +273,9 @@ class _TeamDashboardState extends State<TeamDashboard> {
       child: Column(children: [
         SizedBox(
           height: 34,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
+          child: Row(children: [
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: EdgeInsets.zero,
               child: InkWell(
                 onTap: _pickDate,
                 borderRadius: BorderRadius.circular(18),
@@ -317,6 +361,7 @@ class _TeamDashboardState extends State<TeamDashboard> {
       visited: (t['planned_done'] as num?) ?? 0,
       cancelled: (t['cancelled'] as num?) ?? 0,
       onViewAll: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeamBeatPlanScreen())),
+      onOpen: (status) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TeamBeatPlanScreen(only: status))),
     );
   }
 
@@ -383,6 +428,7 @@ class _TeamDashboardState extends State<TeamDashboard> {
       OverdueCard(block: (_overdueHome?['overdue'] as Map?)?.cast<String, dynamic>(), currency: _overdueHome?['currency'] as String?),
       const AssignedTasksCard(),
       WorkAlertsCard(
+        members: _members,
         alerts: _list('work_alerts').isNotEmpty
             ? _list('work_alerts')
             : (((_overdueHome?['alerts'] ?? _overdueHome?['work_alerts'] as List?) ?? [])

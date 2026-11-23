@@ -88,14 +88,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (profile.isManager && Services.managerMode.value) {
       return [
         _ShellTab('home', Icons.home_outlined, Icons.home_rounded, 'Home', HomeScreen(onOpenTab: _open)),
-        _ShellTab(
-            'customers',
-            Icons.storefront_outlined,
-            Icons.storefront_rounded,
-            '${profile.label('client', 'Client')}s',
-            const ClientsScreen(embedded: true)),
         _ShellTab('team', Icons.groups_2_outlined, Icons.groups_2_rounded, 'My Team', kUseLeadManagerUi ? MyTeamScreen() : TeamTreeScreen()),
-        const _ShellTab('tasks', Icons.assignment_outlined, Icons.assignment_rounded, 'Tasks', TasksScreen()),
+        const _ShellTab('tasks', Icons.assignment_ind_outlined, Icons.assignment_ind_rounded, 'Assign', TasksScreen()),
         const _ShellTab('reports', Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'Reports', ReportsScreen()),
       ];
     }
@@ -162,7 +156,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               if (profile.paymentCollection)
                 option('payment', Icons.payments_rounded, AppColors.teal, 'Collect Payment',
                     'Pick the client, check in, record amount', sheet),
-              if (profile.isManager)
+              // Giving tasks is team work: Manager Mode only (this sheet is the Employee Mode "+").
+              if (profile.isManager && Services.managerMode.value)
                 option('task', Icons.add_task_rounded, AppColors.purple, 'Give a task',
                     'Send a task to someone in your team', sheet),
               const SizedBox(height: 8),

@@ -1,8 +1,11 @@
 import 'dart:convert';
 import '../../widgets/report_download.dart';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'assign_target_screen.dart';
+import 'assign_screens.dart';
+import 'assign_beat_screen.dart';
 import 'package:uuid/uuid.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -38,8 +41,10 @@ class TasksScreen extends StatefulWidget {
   State<TasksScreen> createState() => _TasksScreenState();
 }
 
-class _TasksScreenState extends State<TasksScreen> {
-  String _scope = 'mine';
+class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
+  /// Assigned tasks change when the other person acts: read again every two minutes while open.
+  Timer? _ticker;
+
   bool _openOnly = true;
   Map<String, dynamic>? _data;
   String? _error;
@@ -48,15 +53,39 @@ class _TasksScreenState extends State<TasksScreen> {
   /// Team view and assigning are for manager mode; working as an employee shows only the person's own tasks.
   bool get _isManager => Services.auth.profile!.isManager && Services.managerMode.value;
 
+  /// Manager Mode is the team's tasks only; Employee Mode is the person's own only.
+  String get _scope => _isManager ? 'team' : 'mine';
+
   @override
   void initState() {
     super.initState();
+    Services.refresh.addListener(_quiet);
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = Timer.periodic(const Duration(minutes: 2), (_) => _quiet());
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    Services.refresh.removeListener(_quiet);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _quiet();
+  }
+
+  /// A reload without the spinner, when something may have changed (a task started or finished anywhere).
+  void _quiet() {
+    if (mounted && !_loading) _load(silent: true);
+  }
+
+  Future<void> _load({bool silent = false}) async {
     setState(() {
-      _loading = true;
+      _loading = !silent;
       _error = null;
     });
     try {
@@ -109,7 +138,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Assign Work', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+                      Text('Assign', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
                       SizedBox(height: 2),
                       Text('Choose what to assign to your team', style: TextStyle(color: AppColors.muted, fontSize: 13)),
                     ],
@@ -122,7 +151,7 @@ class _TasksScreenState extends State<TasksScreen> {
                 iconColor: AppColors.success,
                 iconBg: const Color(0xFFDCFCE7),
                 title: 'Assign Task',
-                subtitle: 'Give a specific task, audit, or customer visit to an employee',
+                subtitle: 'A task to one employee',
                 onTap: () => Navigator.pop(sheet, 'task'),
               ),
               const SizedBox(height: 12),
@@ -131,8 +160,26 @@ class _TasksScreenState extends State<TasksScreen> {
                 iconColor: AppColors.purple,
                 iconBg: const Color(0xFFEDE8FF),
                 title: 'Assign Target',
-                subtitle: 'Set monthly or weekly targets for bottles and outlets onboarded',
+                subtitle: 'Quarterly, monthly or weekly',
                 onTap: () => Navigator.pop(sheet, 'target'),
+              ),
+              const SizedBox(height: 12),
+              _assignOptionCard(
+                icon: Icons.storefront_rounded,
+                iconColor: AppColors.warning,
+                iconBg: const Color(0xFFFFEDD5),
+                title: 'Assign Outlet',
+                subtitle: 'Give outlets to an employee',
+                onTap: () => Navigator.pop(sheet, 'outlet'),
+              ),
+              const SizedBox(height: 12),
+              _assignOptionCard(
+                icon: Icons.route_rounded,
+                iconColor: AppColors.primary,
+                iconBg: const Color(0xFFDBEAFE),
+                title: 'Assign Beat',
+                subtitle: 'Give a beat for a date',
+                onTap: () => Navigator.pop(sheet, 'beat'),
               ),
             ],
           ),
@@ -142,9 +189,19 @@ class _TasksScreenState extends State<TasksScreen> {
     if (choice == 'task') {
       await _newTask();
     } else if (choice == 'target' && mounted) {
-      final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const AssignTargetScreen()));
+      // First: For Sales or For Merchandisers.
+      final forWhom = await askAssignFor(context, 'Assign Target');
+      if (forWhom == null || !mounted) return;
+      final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          builder: (_) => forWhom == 'sales' ? const SalesTargetScreen() : const MerchTargetScreen()));
       // The Team Target card on Home reads the new target.
       if (saved == true) Services.refresh.value++;
+    } else if (choice == 'beat' && mounted) {
+      await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const AssignBeatScreen()));
+    } else if (choice == 'outlet' && mounted) {
+      final forWhom = await askAssignFor(context, 'Assign Outlet');
+      if (forWhom == null || !mounted) return;
+      await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => AssignOutletScreen(forWhom: forWhom)));
     }
   }
 
@@ -199,7 +256,6 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _newTask() async {
     final created = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const NewTaskScreen()));
     if (created == true) {
-      if (_isManager) setState(() => _scope = 'team');
       _load();
     }
   }
@@ -209,7 +265,7 @@ class _TasksScreenState extends State<TasksScreen> {
     final tasks = ((_data?['tasks'] as List?) ?? []).cast<Map<String, dynamic>>();
     final summary = (_data?['summary'] as Map?)?.cast<String, dynamic>() ?? const {};
     return Scaffold(
-      appBar: AppBar(title: const Text('Tasks'), actions: [const ReportDownloadButton(reportKey: 'tasks', title: 'Tasks')]),
+      appBar: AppBar(title: Text(_isManager ? 'Assign' : 'Tasks'), actions: [const ReportDownloadButton(reportKey: 'tasks', title: 'Tasks')]),
       // Lifted above the bottom bar (the app's bar sits over the page) and centred, clear of the chat bar on the right.
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: _isManager
@@ -230,19 +286,6 @@ class _TasksScreenState extends State<TasksScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_isManager)
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'mine', label: Text('Mine'), icon: Icon(Icons.person_rounded)),
-                      ButtonSegment(value: 'team', label: Text('My team'), icon: Icon(Icons.groups_rounded)),
-                    ],
-                    selected: {_scope},
-                    onSelectionChanged: (value) {
-                      setState(() => _scope = value.first);
-                      _load();
-                    },
-                  ),
-                const SizedBox(height: 8),
                 Row(
                   children: [
                     FilterChip(
@@ -302,190 +345,87 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colour = taskStateColour(task);
-    final state = '${task['state']}';
-    final isOverdue = task['is_overdue'] == true;
-    final customer = (task['customer'] as Map?)?['name'] as String?;
-    final employee = (task['employee'] as Map?)?['name'] as String?;
-    final priority = '${task['priority']}';
-    final hasHighPriority = priority == '1' || priority == '2';
-
-    final IconData leadingIcon = state == 'done'
-        ? Icons.check_circle_rounded
-        : (state == 'in_progress'
-            ? Icons.play_circle_fill_rounded
-            : (isOverdue
-                ? Icons.assignment_late_rounded
-                : (customer != null ? Icons.storefront_rounded : Icons.assignment_rounded)));
-
-    final iconColor = isOverdue && state != 'done' ? AppColors.danger : colour;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    final customer = (task['customer'] as Map?)?['name'];
+    final employee = (task['employee'] as Map?)?['name'];
+    return Card(
+      child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isOverdue ? AppColors.danger.withValues(alpha: 0.35) : AppColors.border,
-          width: isOverdue ? 1.2 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(width: 4, height: 44, decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(4))),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: iconColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(leadingIcon, color: iconColor, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              if (hasHighPriority) ...[
-                                Container(
-                                  margin: const EdgeInsets.only(right: 6),
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: (priority == '2' ? AppColors.danger : AppColors.warning).withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.flag_rounded,
-                                        size: 11,
-                                        color: priority == '2' ? AppColors.danger : AppColors.warning,
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        priority == '2' ? 'Urgent' : 'High',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: priority == '2' ? AppColors.danger : AppColors.warning,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  '${task['name']}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.text),
-                                ),
-                              ),
-                            ],
+                    Row(
+                      children: [
+                        if (task['priority'] != '0')
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Icon(Icons.flag_rounded,
+                                size: 16, color: task['priority'] == '2' ? AppColors.danger : AppColors.warning),
                           ),
-                          if (customer != null && customer.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(Icons.storefront_rounded, size: 13, color: AppColors.primary),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    customer,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
+                        Expanded(
+                          child: Text('${task['name']}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: colour.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text(
-                        taskStateWord(task),
-                        style: TextStyle(color: colour, fontSize: 11.5, fontWeight: FontWeight.w700),
-                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (showEmployee && employee != null) employee,
+                        if (customer != null) customer,
+                        if (task['due'] != null) 'Due ${task['due']}',
+                      ].join(' · '),
+                      style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.only(top: 8),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: Color(0xFFF1F5F9), width: 1)),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(color: colour.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                    child: Text(taskStateWord(task), style: TextStyle(color: colour, fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
-                  child: Row(
-                    children: [
-                      if (showEmployee && employee != null) ...[
-                        const Icon(Icons.person_outline_rounded, size: 14, color: AppColors.muted),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            employee,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w500),
-                          ),
+                  if (task['visit_type'] != null) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: ('${task['visit_type']}'.toLowerCase() == 'onsite'
+                                ? AppColors.success
+                                : AppColors.muted)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${task['visit_type']}'.toLowerCase() == 'onsite' ? 'Onsite' : 'Offsite',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: '${task['visit_type']}'.toLowerCase() == 'onsite'
+                              ? AppColors.success
+                              : AppColors.muted,
                         ),
-                        const SizedBox(width: 10),
-                      ],
-                      if (task['due'] != null) ...[
-                        Icon(
-                          Icons.event_outlined,
-                          size: 14,
-                          color: isOverdue ? AppColors.danger : AppColors.muted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Due ${task['due']}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: isOverdue ? FontWeight.w700 : FontWeight.w500,
-                            color: isOverdue ? AppColors.danger : AppColors.muted,
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.muted),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -567,267 +507,124 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final task = _task;
     final colour = taskStateColour(task);
     final open = task['state'] == 'todo' || task['state'] == 'in_progress';
-    final customer = (task['customer'] as Map?)?['name'] as String?;
-    final employee = (task['employee'] as Map?)?['name'] as String?;
-    final priority = '${task['priority']}';
-    final hasHighPriority = priority == '1' || priority == '2';
-
-    final details = <(IconData, Color, String, String?)>[
-      (Icons.person_rounded, AppColors.purple, 'Assigned to', employee),
-      (Icons.storefront_rounded, AppColors.primary, 'Customer', customer),
-      (Icons.event_rounded, colour, 'Due date', task['due'] as String?),
-      (Icons.flag_rounded, priority == '2' ? AppColors.danger : AppColors.warning, 'Priority', _priorityWords[task['priority']]),
-      (Icons.supervisor_account_rounded, const Color(0xFF0284C7), 'Given by', task['assigned_by'] as String?),
-      (Icons.check_circle_rounded, AppColors.success, 'Finished at', task['done_at'] == null ? null : fmtTime(task['done_at'])),
-      (Icons.notes_rounded, AppColors.muted, 'Completion note', task['done_note'] as String?),
+    final visitTypeStr = task['visit_type'] != null
+        ? ('${task['visit_type']}'.toLowerCase() == 'onsite' ? 'Onsite' : 'Offsite')
+        : null;
+    final details = <(IconData, String, String?)>[
+      (Icons.person_rounded, 'Assigned to', (task['employee'] as Map?)?['name'] as String?),
+      (Icons.storefront_rounded, 'Customer', (task['customer'] as Map?)?['name'] as String?),
+      if (visitTypeStr != null)
+        (
+          visitTypeStr == 'Onsite' ? Icons.storefront_rounded : Icons.wrong_location_rounded,
+          'Visit Type',
+          visitTypeStr,
+        ),
+      (Icons.event_rounded, 'Due', task['due'] as String?),
+      (Icons.flag_rounded, 'Priority', _priorityWords[task['priority']]),
+      (Icons.supervisor_account_rounded, 'Given by', task['assigned_by'] as String?),
+      (Icons.check_circle_rounded, 'Finished', task['done_at'] == null ? null : fmtTime(task['done_at'])),
+      (Icons.notes_rounded, 'Completion note', task['done_note'] as String?),
     ];
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) Navigator.of(context).pop(_changed);
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Task Details')),
+        appBar: AppBar(title: const Text('Task')),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            // Modern Header Card
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 2)),
-                ],
-              ),
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: colour.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('${task['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                         ),
-                        child: Text(
-                          taskStateWord(task),
-                          style: TextStyle(color: colour, fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (hasHighPriority) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: (priority == '2' ? AppColors.danger : AppColors.warning).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.flag_rounded,
-                                size: 12,
-                                color: priority == '2' ? AppColors.danger : AppColors.warning,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                priority == '2' ? 'Urgent' : 'High',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: priority == '2' ? AppColors.danger : AppColors.warning,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration:
+                                  BoxDecoration(color: colour.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                              child: Text(taskStateWord(task),
+                                  style: TextStyle(color: colour, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                            ),
+                            if (visitTypeStr != null) ...[
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: (visitTypeStr == 'Onsite' ? AppColors.success : AppColors.muted).withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  visitTypeStr,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: visitTypeStr == 'Onsite' ? AppColors.success : AppColors.muted,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
+                          ],
                         ),
                       ],
+                    ),
+                    if (task['description'] != null) ...[
+                      const SizedBox(height: 10),
+                      Text('${task['description']}', style: const TextStyle(height: 1.4)),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '${task['name']}',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text, height: 1.3),
-                  ),
-                  if (customer != null && customer.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.storefront_rounded, size: 16, color: AppColors.primary),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              customer,
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.primary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
-                  if (task['description'] != null && '${task['description']}'.trim().isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.subject_rounded, size: 15, color: AppColors.muted),
-                              SizedBox(width: 6),
-                              Text('Description', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.muted)),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text('${task['description']}', style: const TextStyle(fontSize: 13.5, height: 1.4, color: AppColors.text)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-
-            // Modern Information Card
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 2)),
-                ],
-              ),
-              padding: const EdgeInsets.all(16),
+            Card(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.info_outline_rounded, size: 17, color: AppColors.primary),
-                      SizedBox(width: 8),
-                      Text('Task Details', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  for (final (i, d) in details.where((d) => (d.$4 ?? '').isNotEmpty).toList().indexed) ...[
-                    if (i > 0) const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: d.$2.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(d.$1, size: 17, color: d.$2),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(d.$3, style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
-                              const SizedBox(height: 2),
-                              Text(d.$4!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.text)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  for (final d in details)
+                    if ((d.$3 ?? '').isNotEmpty)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(d.$1, color: AppColors.primary),
+                        title: Text(d.$2, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                        subtitle: Text(d.$3!, style: const TextStyle(color: AppColors.text, fontSize: 14.5)),
+                      ),
                 ],
               ),
             ),
-
             if (widget.canAct && open) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               if (task['state'] == 'todo')
-                GradientButton(
-                  label: 'Start task',
-                  icon: Icons.play_arrow_rounded,
-                  busy: _busy,
-                  onPressed: () => _act('start'),
-                )
+                GradientButton(label: 'Start task', icon: Icons.play_arrow_rounded, busy: _busy, onPressed: () => _act('start'))
               else ...[
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.border),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 2)),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.task_alt_rounded, size: 17, color: AppColors.success),
-                          SizedBox(width: 8),
-                          Text('Complete Task', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _note,
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          labelText: 'What was done? (optional)',
-                          filled: true,
-                          fillColor: const Color(0xFFF8FAFC),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.border)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.border)),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: _takePhoto,
-                        icon: Icon(_photo == null ? Icons.photo_camera_rounded : Icons.check_circle_rounded,
-                            color: _photo == null ? AppColors.primary : AppColors.success),
-                        label: Text(_photo == null
-                            ? (task['requires_photo'] == true ? 'Take photo (required)' : 'Add a photo')
-                            : 'Photo added · retake'),
-                      ),
-                      const SizedBox(height: 14),
-                      GradientButton(
-                        label: 'Finish task',
-                        icon: Icons.check_circle_rounded,
-                        gradient: AppColors.successGradient,
-                        busy: _busy,
-                        onPressed: () => _act('done'),
-                      ),
-                    ],
-                  ),
+                TextField(
+                  controller: _note,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'What was done? (optional)'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _takePhoto,
+                  icon: Icon(_photo == null ? Icons.photo_camera_rounded : Icons.check_rounded),
+                  label: Text(_photo == null
+                      ? (task['requires_photo'] == true ? 'Take photo (required)' : 'Add a photo')
+                      : 'Photo added · retake'),
+                ),
+                const SizedBox(height: 10),
+                GradientButton(
+                  label: 'Finish task',
+                  icon: Icons.task_alt_rounded,
+                  gradient: AppColors.successGradient,
+                  busy: _busy,
+                  onPressed: () => _act('done'),
                 ),
               ],
             ],
@@ -839,6 +636,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 }
 
 /// A manager gives a task to someone in their team.
+
+/// Assign Task: Assign to, Date, Task category and, for an outlet task, the client. Description is
+/// compulsory for an Adhoc Task and optional for the others.
 class NewTaskScreen extends StatefulWidget {
   const NewTaskScreen({super.key});
 
@@ -846,18 +646,35 @@ class NewTaskScreen extends StatefulWidget {
   State<NewTaskScreen> createState() => _NewTaskScreenState();
 }
 
+/// The task categories, as code and label. Codes match the field-task flows where one exists.
+const taskCategories = <(String, String)>[
+  ('client_visit', 'Client Visit'),
+  ('new_lead', 'New Lead'),
+  ('lead_follow_up', 'New Lead Follow Up'),
+  ('new_po', 'New PO'),
+  ('collect_payment', 'Collect Payment'),
+  ('adhoc', 'Adhoc Task'),
+  ('sample_collection', 'Sample Collection'),
+  ('marketing_supply', 'Marketing Material Supply'),
+  ('events', 'Events'),
+];
+
+/// Categories done at one outlet: the client is picked from the list and is compulsory.
+const outletTaskCategories = {'client_visit', 'lead_follow_up', 'new_po', 'collect_payment', 'sample_collection', 'marketing_supply'};
+
 class _NewTaskScreenState extends State<NewTaskScreen> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController();
   final _description = TextEditingController();
   List<Map<String, dynamic>> _members = [];
   int? _employeeId;
+  DateTime _date = DateUtils.dateOnly(DateTime.now());
+  String? _category;
   int? _partnerId;
   String? _partnerName;
-  DateTime? _due;
-  String _priority = '0';
-  bool _photo = false;
   bool _busy = false;
+
+  bool get _needsClient => outletTaskCategories.contains(_category);
+  bool get _needsDescription => _category == 'adhoc';
 
   @override
   void initState() {
@@ -873,27 +690,44 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
 
   @override
   void dispose() {
-    _name.dispose();
     _description.dispose();
     super.dispose();
   }
 
+  Future<void> _pickClient() async {
+    final client = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => const ClientsScreen(pickMode: true, title: 'Choose client')),
+    );
+    if (client != null && mounted) {
+      setState(() {
+        _partnerId = client['id'] as int;
+        _partnerName = '${client['name']}';
+      });
+    }
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    if (_needsClient && _partnerId == null) {
+      showProblem(context, 'Choose the client for this task.');
+      return;
+    }
+    final label = taskCategories.firstWhere((c) => c.$1 == _category).$2;
     setState(() => _busy = true);
     try {
       await Services.outbox.submit('/api/v1/tasks', {
         'uuid': const Uuid().v4(),
-        'name': _name.text.trim(),
+        'name': _partnerName != null && _needsClient ? '$label · $_partnerName' : label,
+        'category': _category,
         'description': _description.text.trim(),
         'employee_id': _employeeId,
-        if (_partnerId != null) 'partner_id': _partnerId,
-        if (_due != null) 'date_deadline': fmtDate(_due!),
-        'priority': _priority,
-        'requires_photo': _photo,
+        if (_needsClient && _partnerId != null) 'partner_id': _partnerId,
+        'date': fmtDate(_date),
+        'date_deadline': fmtDate(_date),
       });
       if (!mounted) return;
-      showSnack(context, 'Task sent');
+      showSnack(context, 'Task assigned');
+      settleAndRefresh();
       Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) showProblem(context, e.toString());
@@ -902,394 +736,95 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
     }
   }
 
+  InputDecoration _deco(String label, IconData icon, {String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, color: AppColors.primary),
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Give a task', style: TextStyle(fontWeight: FontWeight.w900)),
-      ),
+      appBar: AppBar(title: const Text('Assign Task', style: TextStyle(fontWeight: FontWeight.w900))),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: GradientButton(
-            label: 'Send task',
-            icon: Icons.send_rounded,
-            busy: _busy,
-            onPressed: _save,
-          ),
+          child: GradientButton(label: 'Assign task', icon: Icons.send_rounded, busy: _busy, onPressed: _save),
         ),
       ),
       body: Form(
         key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            // Header Info Banner
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          DropdownButtonFormField<int>(
+            initialValue: _employeeId,
+            isExpanded: true,
+            decoration: _deco('Assign to *', Icons.person_rounded),
+            items: [for (final m in _members) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']}'))],
+            onChanged: (v) => setState(() => _employeeId = v),
+            validator: (v) => v == null ? 'Choose the employee' : null,
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _date,
+                firstDate: DateUtils.dateOnly(DateTime.now()),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+              );
+              if (picked != null) setState(() => _date = picked);
+            },
+            child: InputDecorator(
+              decoration: _deco('Date *', Icons.event_rounded),
+              child: Text(fmtDate(_date), style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _category,
+            isExpanded: true,
+            decoration: _deco('Task category *', Icons.category_rounded),
+            items: [for (final (code, label) in taskCategories) DropdownMenuItem(value: code, child: Text(label))],
+            onChanged: (v) => setState(() {
+              _category = v;
+              if (!_needsClient) {
+                _partnerId = null;
+                _partnerName = null;
+              }
+            }),
+            validator: (v) => v == null ? 'Choose the task category' : null,
+          ),
+          if (_needsClient) ...[
+            const SizedBox(height: 12),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _pickClient,
+              child: InputDecorator(
+                decoration: _deco('Client *', Icons.storefront_rounded),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(_partnerName ?? 'Choose the client',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _partnerName == null ? AppColors.muted : null)),
+                  ),
+                  const Icon(Icons.arrow_drop_down_rounded),
+                ]),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.assignment_add, color: AppColors.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('New Task Assignment', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                        SizedBox(height: 2),
-                        Text('Assign field tasks or customer visits to team members',
-                            style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Card 1: Task Information
-            _formCard(
-              title: 'Task Details',
-              icon: Icons.edit_note_rounded,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  decoration: InputDecoration(
-                    labelText: 'Task Title *',
-                    hintText: 'e.g. Audit display, Collect payment',
-                    prefixIcon: const Icon(Icons.title_rounded, color: AppColors.primary),
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                    ),
-                  ),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _description,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: 'Instructions / Notes',
-                    hintText: 'Optional instructions or checklist for the employee',
-                    alignLabelWithHint: true,
-                    prefixIcon: const Padding(
-                      padding: EdgeInsets.only(bottom: 48),
-                      child: Icon(Icons.notes_rounded, color: AppColors.muted),
-                    ),
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Card 2: Assignment & Customer
-            _formCard(
-              title: 'Assignment',
-              icon: Icons.people_alt_rounded,
-              children: [
-                DropdownButtonFormField<int>(
-                  initialValue: _employeeId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Assign to Employee *',
-                    prefixIcon: const Icon(Icons.person_rounded, color: AppColors.primary),
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                    ),
-                  ),
-                  items: [
-                    for (final m in _members)
-                      DropdownMenuItem(
-                        value: m['id'] as int,
-                        child: Text('${m['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _employeeId = v),
-                  validator: (v) => v == null ? 'Choose someone' : null,
-                ),
-                const SizedBox(height: 12),
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () async {
-                    final client = await Navigator.of(context).push<Map<String, dynamic>>(
-                      MaterialPageRoute(
-                        builder: (_) => const ClientsScreen(pickMode: true, title: 'Choose customer'),
-                      ),
-                    );
-                    if (client != null) {
-                      setState(() {
-                        _partnerId = client['id'] as int;
-                        _partnerName = '${client['name']}';
-                      });
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: _partnerId != null ? AppColors.primary.withValues(alpha: 0.06) : const Color(0xFFF8FAFC),
-                      border: Border.all(
-                        color: _partnerId != null ? AppColors.primary.withValues(alpha: 0.3) : AppColors.border,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: _partnerId != null
-                                ? AppColors.primary.withValues(alpha: 0.12)
-                                : Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.storefront_rounded,
-                            color: _partnerId != null ? AppColors.primary : AppColors.muted,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _partnerName ?? 'Link Customer (Optional)',
-                                style: TextStyle(
-                                  fontWeight: _partnerName != null ? FontWeight.w700 : FontWeight.w600,
-                                  fontSize: 14,
-                                  color: _partnerName != null ? AppColors.text : AppColors.muted,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _partnerName != null
-                                    ? 'Tap to change associated customer'
-                                    : 'Attach an outlet or distributor to this task',
-                                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_partnerId != null)
-                          IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 20, color: AppColors.muted),
-                            tooltip: 'Remove customer',
-                            onPressed: () => setState(() {
-                              _partnerId = null;
-                              _partnerName = null;
-                            }),
-                          )
-                        else
-                          const Icon(Icons.chevron_right_rounded, color: AppColors.muted, size: 20),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Card 3: Schedule, Priority & Proof
-            _formCard(
-              title: 'Schedule & Priority',
-              icon: Icons.tune_rounded,
-              children: [
-                // Date picker box
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                      initialDate: _due ?? DateTime.now(),
-                    );
-                    if (picked != null) setState(() => _due = picked);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      border: Border.all(color: AppColors.border),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.calendar_today_rounded, color: AppColors.primary, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('Due Date', style: TextStyle(fontSize: 11.5, color: AppColors.muted)),
-                              const SizedBox(height: 1),
-                              Text(
-                                _due == null ? 'No due date set' : 'Due ${fmtDate(_due!)}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  color: _due == null ? AppColors.muted : AppColors.text,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_due != null)
-                          IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 20, color: AppColors.muted),
-                            tooltip: 'Remove due date',
-                            onPressed: () => setState(() => _due = null),
-                          )
-                        else
-                          TextButton(
-                            onPressed: () async {
-                              final picked = await showDatePicker(
-                                context: context,
-                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                                lastDate: DateTime.now().add(const Duration(days: 365)),
-                                initialDate: _due ?? DateTime.now(),
-                              );
-                              if (picked != null) setState(() => _due = picked);
-                            },
-                            child: const Text('Pick date'),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Priority
-                const Text('Priority Level', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: '0', label: Text('Normal')),
-                      ButtonSegment(value: '1', label: Text('High')),
-                      ButtonSegment(value: '2', label: Text('Urgent')),
-                    ],
-                    selected: {_priority},
-                    onSelectionChanged: (v) => setState(() => _priority = v.first),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Photo requirement
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _photo,
-                    onChanged: (v) => setState(() => _photo = v),
-                    secondary: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: _photo ? AppColors.primary.withValues(alpha: 0.12) : Colors.grey.shade200,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.camera_alt_rounded,
-                          color: _photo ? AppColors.primary : AppColors.muted, size: 18),
-                    ),
-                    title: const Text('Photo Proof Required', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                    subtitle: const Text('Must attach a photo to complete task', style: TextStyle(fontSize: 11.5)),
-                  ),
-                ),
-              ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _formCard({required String title, required IconData icon, required List<Widget> children}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: AppColors.primary),
-              const SizedBox(width: 8),
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
-            ],
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _description,
+            minLines: 3,
+            maxLines: 6,
+            decoration: _deco(_needsDescription ? 'Description *' : 'Description (optional)', Icons.notes_rounded,
+                hint: 'Add a note – compulsory only for Adhoc Task'),
+            validator: (v) => _needsDescription && (v ?? '').trim().isEmpty ? 'A description is compulsory for an Adhoc Task' : null,
           ),
-          const SizedBox(height: 14),
-          ...children,
-        ],
+        ]),
       ),
     );
   }

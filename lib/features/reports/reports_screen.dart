@@ -203,7 +203,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 onTap: () => _open(const ReceivablesScreen()),
               ),
             ),
-            if (reports.isNotEmpty && team) const _Section('Reports · me or my team'),
+            // Manager Mode: the team's reports only (the manager's own are in Employee Mode).
+            if (reports.isNotEmpty) _Section(team ? 'Team reports' : 'My reports'),
             for (var i = 0; i < reports.length; i++)
               Card(
                 child: ListTile(

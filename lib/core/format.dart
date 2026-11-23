@@ -42,6 +42,23 @@ String? asText(dynamic value) {
   return text.isEmpty ? null : text;
 }
 
+/// The number to call an employee on. The server's latest number comes first (`latest_phone`), then the
+/// numbers on the row and on its `employee`, in one fixed order, so every list calls the same number.
+String? latestPhone(Map? row) {
+  if (row == null) return null;
+  final e = row['employee'] is Map ? row['employee'] as Map : const {};
+  for (final v in [
+    row['latest_phone'], e['latest_phone'],
+    row['mobile_phone'], e['mobile_phone'],
+    row['mobile'], e['mobile'],
+    row['phone'], e['phone'],
+  ]) {
+    final t = asText(v);
+    if (t != null) return t;
+  }
+  return null;
+}
+
 /// A phone number as WhatsApp wants it: digits with the country code. A 10-digit Indian mobile
 /// ("98470 12345", or "098470 12345") gets 91 in front; one that already has a code is kept.
 String? whatsAppNumber(String? phone) {
