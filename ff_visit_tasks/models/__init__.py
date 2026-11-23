@@ -4,7 +4,6 @@ from . import ff_team
 from . import ff_partner_material
 from . import ff_sample_move
 from . import account_move
-from . import ff_task_link
 from . import ff_distributor_note
 from . import ff_task_log
 from . import ff_beat_plan
@@ -14,3 +13,4 @@ from . import ff_demand_foc_note
 from . import ff_demand_notes
 from . import res_config_settings
 from . import stock_location
+from . import ff_task_link
