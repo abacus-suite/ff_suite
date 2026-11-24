@@ -13,6 +13,7 @@ from odoo.http import request
 
 from odoo.addons.ff_base.tools import to_iso
 from odoo.addons.ff_mobile_api.controllers.common import ApiError, api_route, body, ok
+from odoo.addons.ff_mobile_api.controllers.manager_helpers import mark_reviewed, reviewed_ids
 
 from odoo import http
 
@@ -130,16 +131,15 @@ class FieldForceNoteFlowApi(http.Controller):
         env = request.env
         team = employee._ff_subordinates()
         since = fields.Datetime.now() - timedelta(days=DAYS)
-        Review = env['ff.approval.review']
         notes = env['ff.distributor.note'].sudo().search([
             ('employee_id', 'in', team.ids), ('date', '>=', since), ('state', '!=', 'rejected')], order='date desc', limit=300)
         # Between an outlet and its distributor (the note names an outlet), or between a distributor and the company.
         in_flow = notes.filtered(lambda n: bool(n.partner_id and n.distributor_id) == (flow == 'outlet_distributor'))
         out = {'currency': employee.company_id.currency_id.name}
         for section, kind in (('debit', 'debit'), ('credit', 'credit')):
-            done = Review.ff_reviewed_ids(employee, 'ff.distributor.note', section)
+            done = reviewed_ids(env, employee, 'ff.distributor.note', section)
             out[section] = [_note_row(n, n.id in done) for n in in_flow if n.kind == kind]
-        done_po = Review.ff_reviewed_ids(employee, 'ff.demand' if flow == 'outlet_distributor' else 'sale.order', 'po')
+        done_po = reviewed_ids(env, employee, 'ff.demand' if flow == 'outlet_distributor' else 'sale.order', 'po')
         out['po'] = (_po_rows_outlet if flow == 'outlet_distributor' else _po_rows_distributor)(env, team, since, done_po)
         return ok(out)
 
@@ -158,5 +158,5 @@ class FieldForceNoteFlowApi(http.Controller):
         record = request.env[model].sudo().browse(res_id).exists()
         if not record:
             raise ApiError('Document not found.', 404, 'not_found')
-        request.env['ff.approval.review'].ff_mark(employee, model, record.id, section)
+        mark_reviewed(request.env, employee, model, record.id, section)
         return ok({'id': record.id, 'reviewed': True})

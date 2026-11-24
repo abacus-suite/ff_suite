@@ -93,8 +93,9 @@ class FieldForceAssignOutletsApi(http.Controller):
         first = fields.Date.to_date(month).replace(day=1) if month else employee._ff_today().replace(day=1)
         partners = request.env['res.partner'].sudo().search([
             ('ff_employee_ids', 'in', person.ids), ('ff_is_client', '=', True), ('ff_category_type', '=', 'outlet')])
+        # The bottles already set; none until the targets module has been upgraded on the server.
         targets = {t.partner_id.id: t.bottles for t in request.env['ff.merch.target'].sudo().search([
-            ('employee_id', '=', person.id), ('month', '=', first)])}
+            ('employee_id', '=', person.id), ('month', '=', first)])} if 'ff.merch.target' in request.env else {}
         return ok({'employee': ref(person), 'month': first.isoformat(), 'outlets': [{
             'id': p.id, 'name': p.name, 'area': _area(p), 'bottles': targets.get(p.id)} for p in partners.sorted('name')]})
 
@@ -108,6 +109,8 @@ class FieldForceAssignOutletsApi(http.Controller):
         rows = [r for r in (data.get('outlets') or []) if to_int(r.get('partner_id')) and to_int(r.get('bottles')) > 0]
         if not rows:
             raise ApiError('Enter the bottles for at least one outlet.', 400, 'invalid')
+        if 'ff.merch.target' not in request.env:
+            raise ApiError('Upgrade the Field Force Targets module on the server, then try again.', 503, 'upgrade_needed')
         Merch = request.env['ff.merch.target'].sudo()
         total = 0
         for row in rows:

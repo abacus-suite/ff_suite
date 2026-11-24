@@ -13,6 +13,7 @@ from odoo.http import request
 
 from odoo.addons.ff_mobile_api.controllers.clients import to_int, visible_client
 from odoo.addons.ff_mobile_api.controllers.common import ApiError, api_route, body, ok, ref
+from odoo.addons.ff_mobile_api.controllers.manager_helpers import mark_reviewed, reviewed_ids
 
 
 class FieldForceOutletLedgerApi(http.Controller):
@@ -177,7 +178,7 @@ class FieldForceOutletLedgerApi(http.Controller):
         records = request.env['ff.distributor.handover'].sudo().search([
             ('employee_id', 'in', employee._ff_subordinates().ids),
             '|', ('state', '=', 'handed'), ('write_date', '>=', since)], order='id desc', limit=200)
-        done = request.env['ff.approval.review'].ff_reviewed_ids(employee, 'ff.distributor.handover')
+        done = reviewed_ids(request.env, employee, 'ff.distributor.handover')
         status = {'handed': 'Waiting for distributor', 'confirmed': 'Distributor approved',
                   'rejected': 'Rejected by distributor'}
         return ok([dict(h.ff_app_payload(lines=True), employee=ref(h.employee_id), reviewed=h.id in done,
@@ -189,7 +190,7 @@ class FieldForceOutletLedgerApi(http.Controller):
         record = request.env['ff.distributor.handover'].sudo().browse(handover_id).exists()
         if not record or record.employee_id not in employee._ff_subordinates():
             raise ApiError('Handover not found.', 404, 'not_found')
-        request.env['ff.approval.review'].ff_mark(employee, record._name, record.id)
+        mark_reviewed(request.env, employee, record._name, record.id)
         return ok({'id': record.id, 'reviewed': True})
 
     @api_route('/api/v1/handovers/<int:handover_id>/<string:decision>', methods=('POST',), manager=True)

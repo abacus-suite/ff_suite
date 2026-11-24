@@ -8,6 +8,7 @@ from odoo.http import request
 from odoo.addons.ff_base.tools import get_param, to_iso
 from odoo.addons.ff_mobile_api.controllers.clients import to_int
 from odoo.addons.ff_mobile_api.controllers.common import ApiError, action_time, api_route, body, ok, ref, require_punched_in
+from odoo.addons.ff_mobile_api.controllers.manager_helpers import mark_reviewed, reviewed_ids
 
 
 def collection_data(collection):
@@ -157,7 +158,7 @@ class FieldForceCollectionsApi(http.Controller):
         records = request.env['ff.collection.deposit'].sudo().search([
             ('employee_id', 'in', employee._ff_subordinates().ids),
             '|', ('state', '=', 'submitted'), ('write_date', '>=', since)], order='id desc', limit=200)
-        done = request.env['ff.approval.review'].ff_reviewed_ids(employee, 'ff.collection.deposit')
+        done = reviewed_ids(request.env, employee, 'ff.collection.deposit')
         status = {'submitted': 'Waiting for distributor', 'received': 'Distributor approved',
                   'rejected': 'Rejected by distributor'}
         return ok([dict(deposit_data(d, with_lines=True), reviewed=d.id in done,
@@ -169,7 +170,7 @@ class FieldForceCollectionsApi(http.Controller):
         deposit = request.env['ff.collection.deposit'].sudo().browse(deposit_id).exists()
         if not deposit or deposit.employee_id not in employee._ff_subordinates():
             raise ApiError('Deposit not found.', 404, 'not_found')
-        request.env['ff.approval.review'].ff_mark(employee, deposit._name, deposit.id)
+        mark_reviewed(request.env, employee, deposit._name, deposit.id)
         return ok({'id': deposit.id, 'reviewed': True})
 
     @api_route('/api/v1/deposits/<int:deposit_id>/<string:decision>', methods=('POST',), manager=True)

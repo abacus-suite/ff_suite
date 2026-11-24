@@ -23,6 +23,20 @@ def is_merchandiser(employee):
     return 'merchandiser' in title.lower()
 
 
+def reviewed_ids(env, employee, res_model, section=None):
+    """The documents this manager marked reviewed (empty until the review model is installed by the module upgrade)."""
+    if 'ff.approval.review' not in env:
+        return set()
+    return env['ff.approval.review'].ff_reviewed_ids(employee, res_model, section)
+
+
+def mark_reviewed(env, employee, res_model, res_id, section=None):
+    if 'ff.approval.review' not in env:
+        from odoo.exceptions import UserError
+        raise UserError(env._('Upgrade the Field Force Mobile API module on the server to record reviews.'))
+    return env['ff.approval.review'].ff_mark(employee, res_model, res_id, section)
+
+
 def work_alerts(env, employee, team, today):
     """What needs a manager's eye today: people who have not checked in, who are in but have no beat selected, who missed
     yesterday's check-out, and whose expenses are not sent. Each alert lists the people (names) involved."""
