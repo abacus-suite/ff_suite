@@ -1,7 +1,7 @@
 name: field_force_app
 description: Field Force by ABS - field force app for sales officers and managers (Odoo 19 backend).
 publish_to: 'none'
-version: 0.3.0+3
+version: 5.26.0+526
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
