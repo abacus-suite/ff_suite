@@ -234,6 +234,52 @@ class DistributorPortalController(http.Controller):
         )
 
     @http.route(
+        [
+            '/distributor/order/<int:order_id>/download',
+            '/distributor/order/download',
+        ],
+        type='http',
+        auth='public',
+        website=True,
+        sitemap=False,
+    )
+    def download_distributor_order(self, order_id=None, token=None, **kw):
+        """Download official sale order PDF if distributor token is valid."""
+        target_id = int(order_id or kw.get('order_id') or 0)
+        auth_token = token or kw.get('token')
+        order = request.env['sale.order'].sudo().browse(target_id).exists()
+        if not order or not auth_token or auth_token != order.distributor_portal_token:
+            return request.render('l4e_distributor_portal.distributor_invalid_token_template', {
+                'message': 'This order link is invalid, expired, or unauthorized.'
+            })
+
+        pdf = None
+        try:
+            report = request.env.ref('sale.action_report_saleorder', raise_if_not_found=False)
+            if report:
+                pdf, _kind = report.sudo()._render_qweb_pdf(report.report_name, res_ids=order.ids)
+            else:
+                pdf, _kind = request.env['ir.actions.report'].sudo()._render_qweb_pdf('sale.action_report_saleorder', res_ids=order.ids)
+        except Exception:
+            try:
+                pdf, _kind = request.env['ir.actions.report'].sudo()._render_qweb_pdf('sale.action_report_saleorder', order.ids)
+            except Exception:
+                pdf = None
+
+        if not pdf:
+            return request.not_found()
+
+        filename = f"Order_{order.name or order.id}.pdf".replace('/', '_')
+        return request.make_response(
+            pdf,
+            headers=[
+                ('Content-Type', 'application/pdf'),
+                ('Content-Length', len(pdf)),
+                ('Content-Disposition', f'attachment; filename="{filename}"'),
+            ]
+        )
+
+    @http.route(
         '/distributor/order/submit',
         type='http',
         auth='public',

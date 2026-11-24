@@ -243,21 +243,33 @@
                                 Demands: <t t-out="order.origin"/>
                             </div>
                         </div>
-                        <div class="text-md-end">
-                            <t t-if="is_confirmed">
-                                <span class="dp-pill" style="background:#16a34a;"><i class="fa fa-check"/> Confirmed</span>
-                                <div class="small mt-2" style="opacity:.85;" t-if="order.distributor_confirmed_date">
-                                    on <t t-out="order.distributor_confirmed_date.strftime('%d-%m-%Y %I:%M %p')"/>
+                        <div class="text-md-end d-flex flex-column align-items-start align-items-md-end gap-2">
+                            <div>
+                                <t t-if="is_confirmed">
+                                    <span class="dp-pill" style="background:#16a34a;"><i class="fa fa-check"/> Confirmed</span>
+                                    <div class="small mt-2" style="opacity:.85;" t-if="order.distributor_confirmed_date">
+                                        on <t t-out="order.distributor_confirmed_date.strftime('%d-%m-%Y %I:%M %p')"/>
+                                    </div>
+                                </t>
+                                <t t-elif="is_rejected">
+                                    <span class="dp-pill" style="background:#dc2626;"><i class="fa fa-times"/> Rejected</span>
+                                    <div class="small mt-2" style="opacity:.85;" t-if="order.distributor_rejected_date">
+                                        on <t t-out="order.distributor_rejected_date.strftime('%d-%m-%Y %I:%M %p')"/>
+                                    </div>
+                                </t>
+                                <t t-else="">
+                                    <span class="dp-pill" style="background:#f59e0b;color:#1f2937;"><i class="fa fa-clock-o"/> Waiting for your review</span>
+                                </t>
+                            </div>
+                            <t t-if="(base or '/distributor/order') == '/distributor/order'">
+                                <div>
+                                    <a t-attf-href="/distributor/order/#{order.id}/download?token=#{token}"
+                                       class="btn btn-sm btn-light fw-bold shadow-sm d-inline-flex align-items-center gap-2 no-print"
+                                       style="border-radius:999px; padding:6px 16px; color:#1e3a8a; background:#ffffff; text-decoration:none;"
+                                       title="Download Order PDF">
+                                        <i class="fa fa-download"/> Download PDF
+                                    </a>
                                 </div>
-                            </t>
-                            <t t-elif="is_rejected">
-                                <span class="dp-pill" style="background:#dc2626;"><i class="fa fa-times"/> Rejected</span>
-                                <div class="small mt-2" style="opacity:.85;" t-if="order.distributor_rejected_date">
-                                    on <t t-out="order.distributor_rejected_date.strftime('%d-%m-%Y %I:%M %p')"/>
-                                </div>
-                            </t>
-                            <t t-else="">
-                                <span class="dp-pill" style="background:#f59e0b;color:#1f2937;"><i class="fa fa-clock-o"/> Waiting for your review</span>
                             </t>
                         </div>
                     </div>
@@ -828,6 +840,12 @@
                            class="btn btn-outline-primary px-4 py-2">
                             <i class="fa fa-eye me-1"/> View Finalized Order
                         </a>
+                        <t t-if="(base or '/distributor/order') == '/distributor/order'">
+                            <a t-attf-href="/distributor/order/#{order.id}/download?token=#{token}" 
+                               class="btn btn-primary px-4 py-2 ms-2">
+                                <i class="fa fa-download me-1"/> Download PDF
+                            </a>
+                        </t>
                     </div>
                 </div>
             </div>
