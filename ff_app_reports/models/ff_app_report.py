@@ -401,12 +401,17 @@ class FfAppReport(models.AbstractModel):
         """A small copy of an attachment as a data URI for the PDF (nothing when it is not a picture)."""
         if not attachment or not (attachment.mimetype or '').startswith('image/'):
             return None
+        raw = attachment.raw or base64.b64decode(attachment.datas or b'')
+        if not raw:
+            return None
         try:
             from odoo.tools import image_process
-            small = image_process(base64.b64decode(attachment.datas), size=(220, 220), quality=65)
-            return 'data:image/jpeg;base64,%s' % base64.b64encode(small).decode()
-        except Exception:  # noqa: BLE001 - one bad picture must not stop the report
-            return None
+            small = image_process(raw, size=(220, 220), quality=65)
+            if small:
+                raw = small
+        except Exception:  # noqa: BLE001 - a picture that cannot be shrunk is shown as it is
+            pass
+        return 'data:%s;base64,%s' % (attachment.mimetype or 'image/jpeg', base64.b64encode(raw).decode())
 
     def _client_visit(self, employees, start, end):
         env = self.env

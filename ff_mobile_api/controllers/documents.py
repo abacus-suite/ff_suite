@@ -8,7 +8,7 @@ from .common import ApiError, api_route, ok
 
 # The requests that carry uploaded pictures. The person asking must be the employee it is about, or a manager of them.
 MODELS = ('ff.expense.claim', 'ff.expense.request', 'ff.return', 'ff.collection', 'ff.allowance.claim', 'ff.da.claim',
-          'ff.regularisation', 'hr.leave', 'ff.distributor.note')
+          'ff.regularisation', 'hr.leave', 'ff.distributor.note', 'ff.task.log', 'ff.visit', 'ff.visit.step.record')
 
 
 def _owner(record):
