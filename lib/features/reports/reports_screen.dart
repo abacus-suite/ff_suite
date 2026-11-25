@@ -133,9 +133,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
       'demand by order value', 'expenses by employee', 'summary report', 'events', 'receivables', 'payment request',
       'receivables and statements', 'receivables & statements',
     };
+    const hiddenEverywhere = {'customer demand and collection', 'payment request'};
     final reports = ((data?['reports'] as List?) ?? [])
         .cast<Map<String, dynamic>>()
-        .where((r) => team || !hiddenForEmployee.contains('${r['title']}'.trim().toLowerCase()))
+        .where((r) {
+          final title = '${r['title']}'.trim().toLowerCase();
+          // These two are not offered in either mode; the rest are hidden for an employee only.
+          if (hiddenEverywhere.contains(title)) return false;
+          return team || !hiddenForEmployee.contains(title);
+        })
         .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
