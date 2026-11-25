@@ -23,15 +23,21 @@ def is_merchandiser(employee):
     return 'merchandiser' in title.lower()
 
 
+def has_table(env, model):
+    """The model is loaded and its table exists (the table appears only once the module is upgraded)."""
+    from odoo.tools.sql import table_exists
+    return model in env and table_exists(env.cr, env[model]._table)
+
+
 def reviewed_ids(env, employee, res_model, section=None):
     """The documents this manager marked reviewed (empty until the review model is installed by the module upgrade)."""
-    if 'ff.approval.review' not in env:
+    if not has_table(env, 'ff.approval.review'):
         return set()
     return env['ff.approval.review'].ff_reviewed_ids(employee, res_model, section)
 
 
 def mark_reviewed(env, employee, res_model, res_id, section=None):
-    if 'ff.approval.review' not in env:
+    if not has_table(env, 'ff.approval.review'):
         from odoo.exceptions import UserError
         raise UserError(env._('Upgrade the Field Force Mobile API module on the server to record reviews.'))
     return env['ff.approval.review'].ff_mark(employee, res_model, res_id, section)
