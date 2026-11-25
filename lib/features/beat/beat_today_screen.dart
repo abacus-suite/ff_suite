@@ -468,56 +468,32 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
     ];
   }
 
+  /// A plain heading over a list, like "Customers": no card around the group.
+  Widget _sectionHeading(String title, int count) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
+        child: Row(children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+            decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(12)),
+            child: Text('$count', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppColors.primary)),
+          ),
+        ]),
+      );
+
   Widget _managerTasksGroup() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          initiallyExpanded: true,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          leading: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.purple.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.assignment_ind_rounded, color: AppColors.purple, size: 20),
-          ),
-          title: const Text('By Manager', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.purple.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(
-              '${_managerTasks.where((t) => t['state'] != 'done').length}',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.purple),
-            ),
-          ),
-          children: [
-            if (_managerTasks.every((t) => t['state'] == 'done'))
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Center(
-                  child: Text('No tasks assigned by manager.', style: TextStyle(color: AppColors.muted, fontSize: 13)),
-                ),
-              )
-            else
-              for (final (i, t) in _managerTasks.where((t) => t['state'] != 'done').toList().indexed)
-                _managerTaskRow(t, i + 1),
-          ],
-        ),
-      ),
-    );
+    final open = _managerTasks.where((t) => t['state'] != 'done').toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionHeading('By Manager', open.length),
+      if (open.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: Text('No tasks assigned by manager.', style: TextStyle(color: AppColors.muted, fontSize: 13))),
+        )
+      else
+        for (final (i, t) in open.indexed) _managerTaskRow(t, i + 1),
+    ]);
   }
 
   Widget _managerTaskRow(Map<String, dynamic> t, int number) {
@@ -530,6 +506,9 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
     ].join(' · ');
 
     final state = '${t['state']}';
+    final priority = '${t['priority'] ?? '0'}';
+    final priorityWord = const {'0': 'Low', '1': 'Medium', '2': 'High'}[priority] ?? 'Low';
+    final priorityColour = priority == '2' ? AppColors.danger : (priority == '1' ? AppColors.warning : AppColors.success);
     final stateLabel = state == 'in_progress' ? 'In progress' : (state == 'done' ? 'Done' : 'To do');
     final stateColor = state == 'in_progress'
         ? AppColors.primary
@@ -561,7 +540,7 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${t['name']}',
+                      taskCategories.where((e) => e.$1 == t['category']).map((e) => e.$2).firstOrNull ?? '${t['name']}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
@@ -603,12 +582,14 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: stateColor.withValues(alpha: 0.12),
+                  color: (state == 'todo' ? priorityColour : stateColor).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(16),
                 ),
+                // The priority, not "To do": a task still to start needs no label of its own.
                 child: Text(
-                  stateLabel,
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 11, color: stateColor),
+                  state == 'todo' ? priorityWord : stateLabel,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 11, color: state == 'todo' ? priorityColour : stateColor),
                 ),
               ),
               const SizedBox(width: 4),
@@ -663,74 +644,40 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
     required List<Map<String, dynamic>> tasks,
     String? emptyMessage,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          initiallyExpanded: true,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          leading: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 20),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionHeading(title, count),
+      if (tasks.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Center(
+            child: Text(emptyMessage ?? 'No $title completed.', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
           ),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text('$count',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: color)),
+        )
+      else
+        for (final (i, t) in tasks.indexed)
+          _tileRow(
+            color: color,
+            number: '${i + 1}',
+            name: '${t['customer']}',
+            details: [asText(t['task']), fmtTime(t['time'])].whereType<String>().join(' · '),
+            badge: _visitTypeTag(t['visit_type'] as String?),
+            categoryType: t['category_type'] as String?,
+            // The task's own documents (credit notes, demands, orders); the customer is one tap further.
+            onTap: () {
+              final taskId = t['id'];
+              final partner = t['partner_id'];
+              if (taskId is! int) {
+                if (partner is int) _openClient(partner);
+                return;
+              }
+              Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => TaskDocsScreen(
+                      taskId: taskId,
+                      title: '${t['task'] ?? 'Task'} · ${t['customer']}',
+                      onOpenCustomer: partner is int ? () => _openClient(partner) : null)));
+            },
           ),
-          children: [
-            if (tasks.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Center(
-                  child: Text(emptyMessage ?? 'No $title completed.', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                ),
-              )
-            else
-              for (final (i, t) in tasks.indexed)
-                _tileRow(
-                  color: color,
-                  number: '${i + 1}',
-                  name: '${t['customer']}',
-                  details: [asText(t['task']), fmtTime(t['time'])].whereType<String>().join(' · '),
-                  badge: _visitTypeTag(t['visit_type'] as String?),
-                  categoryType: t['category_type'] as String?,
-                  // The task's own documents (credit notes, demands, orders); the customer is one tap further.
-                  onTap: () {
-                    final taskId = t['id'];
-                    final partner = t['partner_id'];
-                    if (taskId is! int) {
-                      if (partner is int) _openClient(partner);
-                      return;
-                    }
-                    Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => TaskDocsScreen(
-                            taskId: taskId,
-                            title: '${t['task'] ?? 'Task'} · ${t['customer']}',
-                            onOpenCustomer: partner is int ? () => _openClient(partner) : null)));
-                  },
-                ),
-          ],
-        ),
-      ),
-    );
+    ]);
   }
 
   String _planKey(Map<String, dynamic> plan) => '${(plan['beat'] as Map?)?['id'] ?? 'none'}';
