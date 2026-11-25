@@ -155,6 +155,27 @@ def client_domain(employee, member=None):
         return base + shown + allocation
 
 
+def _contact_numbers(partner):
+    """[{who, phone}]: the accounts contact, the contact person, the outlet's own number and its contacts' numbers."""
+    partner = partner.sudo()
+    found = []
+
+    def add(who, phone):
+        phone = (phone or '').strip()
+        if phone and not any(row['phone'] == phone for row in found):
+            found.append({'who': who or 'Contact', 'phone': phone})
+
+    f = partner._fields
+    if 'ff_accounts_poc_phone' in f:
+        add(partner.ff_accounts_poc_name or 'Accounts contact', partner.ff_accounts_poc_phone)
+    if 'ff_poc_phone' in f:
+        add(partner.ff_poc_name or 'Contact', partner.ff_poc_phone)
+    add(partner.name, partner.phone)
+    for child in partner.child_ids:
+        add(child.name, child.phone)
+    return found
+
+
 def _client_domain(employee, member=None):
     """Contacts the app may show.
 
@@ -601,6 +622,8 @@ class FieldForceClientsApi(http.Controller):
         data = client_data(partner, to_float(lat), to_float(lng))
         if hasattr(partner, 'ff_onboarding_payload') and partner.sudo().ff_category_type in ('outlet', 'distributor', 'lead'):
             data['onboarding'] = partner.ff_onboarding_payload()
+        # Every number saved for this contact, whatever its kind: the accounts contact first (used to send the ledger).
+        data['ledger_numbers'] = _contact_numbers(partner)
         # Checking in on arrival only happens where the person meant to go today,
         # so the app is told whether this customer is on the day's plan.
         planned = request.env['ff.route.plan.customer'].sudo().search_count([
