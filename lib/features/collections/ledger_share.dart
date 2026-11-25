@@ -96,6 +96,11 @@ List<(String, String)> ledgerNumbers(Map<String, dynamic> c) {
     if (n != null && !found.any((e) => e.$2 == n)) found.add((who, n));
   }
 
+  // The server lists every number saved for the contact (accounts contact first).
+  for (final row in (c['ledger_numbers'] as List?) ?? const []) {
+    if (row is Map) add(_clean(row['who']) ?? 'Contact', row['phone']);
+  }
+
   add(_clean(c['accounts_poc_name']) ?? 'Accounts contact', c['accounts_poc_phone']);
   add(_clean(c['poc_name']) ?? 'Contact', c['poc_phone']);
   final onboarding = c['onboarding'];
@@ -112,7 +117,8 @@ List<(String, String)> ledgerNumbers(Map<String, dynamic> c) {
 Future<({String phone, String? name})?> askLedgerRecipient(BuildContext context, Map<String, dynamic> client) async {
   var c = client;
   // The list the person came from may not carry the contacts: ask for the full record.
-  if (ledgerNumbers(c).isEmpty && c['id'] != null) {
+  // (Asked even when the list shows a number: only the full record has every saved number.)
+  if (c['ledger_numbers'] == null && c['id'] != null) {
     try {
       c = {...c, ...(await Services.api.get('/api/v1/clients/${c['id']}') as Map<String, dynamic>)};
     } catch (_) {}
@@ -131,7 +137,10 @@ Future<({String phone, String? name})?> askLedgerRecipient(BuildContext context,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${c['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(height: 4),
-            Text(name == null ? 'No accounts contact saved: choose or type a number.' : 'To: $name',
+            Text(
+                options.isEmpty
+                    ? 'No phone number is saved for this contact: type one.'
+                    : (name == null ? 'Choose or type a number.' : 'To: $name'),
                 style: const TextStyle(color: AppColors.muted, fontSize: 13)),
             if (options.length > 1) ...[
               const SizedBox(height: 10),
