@@ -133,14 +133,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
       'demand by order value', 'expenses by employee', 'summary report', 'events', 'receivables', 'payment request',
       'receivables and statements', 'receivables & statements',
     };
-    const hiddenEverywhere = {'customer demand and collection', 'payment request'};
     final reports = ((data?['reports'] as List?) ?? [])
         .cast<Map<String, dynamic>>()
         .where((r) {
-          final title = '${r['title']}'.trim().toLowerCase();
+          // "&" and plurals are written both ways ("Customer demand & collections"): compare the words.
+          final title = '${r['title']}'.trim().toLowerCase().replaceAll('&', 'and').replaceAll(RegExp(r's\b'), '');
           // These two are not offered in either mode; the rest are hidden for an employee only.
-          if (hiddenEverywhere.contains(title)) return false;
-          return team || !hiddenForEmployee.contains(title);
+          if ((title.contains('customer') && title.contains('collection')) || title.contains('payment request')) {
+            return false;
+          }
+          return team || !hiddenForEmployee.map((h) => h.replaceAll('&', 'and').replaceAll(RegExp(r's\b'), '')).contains(title);
         })
         .toList();
     return Scaffold(
