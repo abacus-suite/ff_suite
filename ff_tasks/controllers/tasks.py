@@ -81,3 +81,24 @@ class FieldForceTasksApi(http.Controller):
             data['partner_id'] = visible_client(employee, to_int(data['partner_id'])).id
         task = request.env['ff.task'].ff_create_from_app(employee, data)
         return ok(task_data(task), status=201)
+
+    @api_route('/api/v1/tasks/territory-check', methods=('GET',), manager=True)
+    def territory_check(self, employee, employee_id=None, partner_id=None, **kw):
+        """Is this client in the territory of the person the task is for? ``in_territory`` is false for a client that
+        belongs to another territory (the app then shows an "Other territory" tag)."""
+        env = request.env
+        person = env['hr.employee'].sudo().browse(to_int(employee_id)).exists()
+        partner = env['res.partner'].sudo().browse(to_int(partner_id)).exists()
+        if not person or not partner:
+            raise ApiError('Choose the person and the client.', 400, 'invalid')
+        mine = env['ff.district'] if 'ff.district' not in env else (
+            (person.ff_district_ids | person.ff_secondary_district_ids)
+            if 'ff_district_ids' in person._fields else env['ff.district'])
+        partner_districts = partner.ff_district_ids if 'ff_district_ids' in partner._fields else env['ff.district']
+        mapped = person in partner.ff_employee_ids if 'ff_employee_ids' in partner._fields else False
+        inside = bool(mapped or (mine and partner_districts & mine))
+        return ok({
+            'in_territory': inside,
+            'client_territory': partner_districts[:1].name or None,
+            'employee_territories': mine.mapped('name')[:5],
+        })
