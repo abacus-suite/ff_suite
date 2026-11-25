@@ -154,14 +154,38 @@ class FieldForceVisitsApi(http.Controller):
         ongoing = visits.filtered(lambda v: v.state == 'ongoing')[:1]
         # The tasks done today: unplanned completed tasks count as extra visits towards planned & visited
         tasks = []
+        # Tasks the manager gave (due today): they are the Planned card's tasks, whatever their state.
+        manager_tasks = []
+        manager_log_ids = set()
+        if 'ff.task' in request.env:
+            for t in request.env['ff.task'].sudo().search([
+                    ('employee_id', '=', employee.id), ('state', 'in', ('todo', 'in_progress', 'done')),
+                    ('date_deadline', '=', day)]):
+                if not (t.assigned_by_employee_id or (t.assigned_by_id and t.assigned_by_id != employee.user_id)):
+                    continue  # a task the person made for themselves is not "by manager"
+                if t.field_log_id:
+                    manager_log_ids.add(t.field_log_id)
+                manager_tasks.append({
+                    'id': t.id,
+                    'name': t.name,
+                    'customer': ref(t.partner_id),
+                    'due': t.date_deadline.isoformat() if t.date_deadline else None,
+                    'state': t.state,
+                    'priority': t.priority or '0',
+                    'category': t.category or None,
+                    'assigned_by': t.assigned_by_employee_id.name or t.assigned_by_id.name or None,
+                    'onsite_only': bool(t.onsite_only and t.partner_id),
+                    'visit_type': t.visit_id.visit_type if (t.visit_id and t.visit_id.visit_type) else 'offsite',
+                })
         if 'ff.task.log' in request.env:
             low, high = employee._ff_day_bounds(day)
             for log in request.env['ff.task.log'].sudo().search([
                     ('employee_id', '=', employee.id), ('date', '>=', low), ('date', '<', high)], order='date asc'):
                 is_onsite = bool(log.visit_id and log.visit_id.visit_type == 'onsite')
                 # A task is planned if it is performed for a contact planned on today's beat
-                is_planned = bool(log.partner_id and log.partner_id.id in planned_partner_ids)
-                is_unplanned = not is_planned
+                by_manager = log.id in manager_log_ids
+                is_planned = bool(log.partner_id and log.partner_id.id in planned_partner_ids) and not by_manager
+                is_unplanned = not is_planned and not by_manager
                 cat_type = getattr(log.partner_id, 'ff_category_type', '') or 'outlet' if log.partner_id else None
                 tasks.append({
                     'id': log.id,
@@ -173,29 +197,13 @@ class FieldForceVisitsApi(http.Controller):
                     'category_type': cat_type,
                     'is_planned': is_planned,
                     'is_unplanned': is_unplanned,
+                    'by_manager': by_manager,
                 })
         unplanned_count = sum(1 for t in tasks if t['is_unplanned'])
         unplanned_onsite_count = sum(1 for t in tasks if t['is_unplanned'] and t['visit_type'] == 'Onsite')
         planned_task_count = sum(1 for t in tasks if t['is_planned'])
-        # Manager-assigned open tasks for today (ff.task assigned to employee, state todo/in_progress, due today)
-        manager_tasks = []
-        if 'ff.task' in request.env:
-            open_tasks = request.env['ff.task'].sudo().search([
-                ('employee_id', '=', employee.id),
-                ('state', 'in', ('todo', 'in_progress', 'done')),
-                ('date_deadline', '=', day),
-            ])
-            for t in open_tasks:
-                manager_tasks.append({
-                    'id': t.id,
-                    'name': t.name,
-                    'customer': ref(t.partner_id),
-                    'due': t.date_deadline.isoformat() if t.date_deadline else None,
-                    'state': t.state,
-                    'priority': t.priority or '0',
-                    'assigned_by': t.assigned_by_employee_id.name or t.assigned_by_id.name or None,
-                    'visit_type': t.visit_id.visit_type if (t.visit_id and t.visit_id.visit_type) else 'offsite',
-                })
+        manager_done = [t for t in manager_tasks if t['state'] == 'done']
+        manager_onsite = [t for t in manager_done if t['visit_type'] == 'onsite']
         return ok({
             'tasks': tasks,
             'tasks_done': unplanned_count,
@@ -208,6 +216,8 @@ class FieldForceVisitsApi(http.Controller):
             'tasks_offsite': sum(1 for t in tasks if t['visit_type'] == 'Offsite'),
             'tasks_manager': manager_tasks,
             'tasks_manager_count': len(manager_tasks),
+            'tasks_manager_done': len(manager_done),
+            'tasks_manager_onsite': len(manager_onsite),
             'date': day.isoformat(),
             'plan': plan_data(plans[:1]),
             'plans': [plan_data(p) for p in plans],
