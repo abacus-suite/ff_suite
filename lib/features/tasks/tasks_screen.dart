@@ -471,6 +471,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     setState(() => _busy = true);
     try {
       final body = <String, dynamic>{};
+      if (_task['onsite_only'] == true) {
+        try {
+          final pos = await currentPosition();
+          body['lat'] = pos.latitude;
+          body['lng'] = pos.longitude;
+        } catch (_) {
+          if (mounted) showProblem(context, 'Switch on your location: this task can only be done at the customer.');
+          return;
+        }
+      }
       if (action == 'done') {
         body['note'] = _note.text.trim();
         if (_photo != null) body['photo'] = base64Encode(_photo!);
@@ -671,6 +681,9 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
   String? _category;
   int? _partnerId;
   String? _partnerName;
+  bool _onsiteOnly = false;
+  bool _photo = false;
+  String _priority = '0';
   bool _busy = false;
 
   bool get _needsClient => outletTaskCategories.contains(_category);
@@ -717,11 +730,14 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
     try {
       await Services.outbox.submit('/api/v1/tasks', {
         'uuid': const Uuid().v4(),
-        'name': _partnerName != null && _needsClient ? '$label · $_partnerName' : label,
+        'name': _partnerName != null ? '$label · $_partnerName' : label,
         'category': _category,
         'description': _description.text.trim(),
         'employee_id': _employeeId,
-        if (_needsClient && _partnerId != null) 'partner_id': _partnerId,
+        if (_partnerId != null) 'partner_id': _partnerId,
+        if (_partnerId != null && _onsiteOnly) 'onsite_only': true,
+        'requires_photo': _photo,
+        'priority': _priority,
         'date': fmtDate(_date),
         'date_deadline': fmtDate(_date),
       });
@@ -791,30 +807,57 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
             items: [for (final (code, label) in taskCategories) DropdownMenuItem(value: code, child: Text(label))],
             onChanged: (v) => setState(() {
               _category = v;
-              if (!_needsClient) {
-                _partnerId = null;
-                _partnerName = null;
-              }
             }),
             validator: (v) => v == null ? 'Choose the task category' : null,
           ),
-          if (_needsClient) ...[
-            const SizedBox(height: 12),
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: _pickClient,
-              child: InputDecorator(
-                decoration: _deco('Client *', Icons.storefront_rounded),
-                child: Row(children: [
-                  Expanded(
-                    child: Text(_partnerName ?? 'Choose the client',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: _partnerName == null ? AppColors.muted : null)),
-                  ),
-                  const Icon(Icons.arrow_drop_down_rounded),
-                ]),
-              ),
+          const SizedBox(height: 12),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _pickClient,
+            child: InputDecorator(
+              decoration: _deco(_needsClient ? 'Client *' : 'Client (optional)', Icons.storefront_rounded),
+              child: Row(children: [
+                Expanded(
+                  child: Text(_partnerName ?? 'Choose the client',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: _partnerName == null ? AppColors.muted : null)),
+                ),
+                if (_partnerName != null && !_needsClient)
+                  GestureDetector(
+                      onTap: () => setState(() {
+                            _partnerId = null;
+                            _partnerName = null;
+                            _onsiteOnly = false;
+                          }),
+                      child: const Icon(Icons.close_rounded, size: 18)),
+                const Icon(Icons.arrow_drop_down_rounded),
+              ]),
             ),
-          ],
+          ),
+          if (_partnerId != null)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _onsiteOnly,
+              onChanged: (v) => setState(() => _onsiteOnly = v),
+              title: const Text('Onsite only', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Can be started and finished only within 150 m of the customer'),
+            ),
+          const SizedBox(height: 4),
+          DropdownButtonFormField<String>(
+            initialValue: _priority,
+            decoration: _deco('Priority', Icons.flag_rounded),
+            items: const [
+              DropdownMenuItem(value: '0', child: Text('Normal')),
+              DropdownMenuItem(value: '1', child: Text('High')),
+              DropdownMenuItem(value: '2', child: Text('Urgent')),
+            ],
+            onChanged: (v) => setState(() => _priority = v ?? '0'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _photo,
+            onChanged: (v) => setState(() => _photo = v),
+            title: const Text('Photo required to finish', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _description,
