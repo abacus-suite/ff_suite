@@ -122,11 +122,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _data;
-    final reports = ((data?['reports'] as List?) ?? []).cast<Map<String, dynamic>>();
     final members = ((data?['members'] as List?) ?? []).cast<Map<String, dynamic>>();
     final canTeam = data?['can_team'] == true;
     // The team view (and its labels) only exists in manager mode; as an employee the reports are just the person's own.
     final team = canTeam && Services.managerMode.value;
+    // In employee mode these reports are not offered at all; the team's figures live in manager mode.
+    const hiddenForEmployee = {
+      'attendance', 'payment collection', 'payment collections', 'expenses', 'travel allowance', 'tasks',
+      'demand by employee', 'collections by employee', 'customer demand and collection', 'working and on leave',
+      'demand by order value', 'expenses by employee', 'summary report', 'events', 'receivables', 'payment request',
+      'receivables and statements', 'receivables & statements',
+    };
+    final reports = ((data?['reports'] as List?) ?? [])
+        .cast<Map<String, dynamic>>()
+        .where((r) => team || !hiddenForEmployee.contains('${r['title']}'.trim().toLowerCase()))
+        .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
       body: RefreshIndicator(
@@ -191,7 +201,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   onTap: () => _open(const ApprovalReportScreen()),
                 ),
               ),
-            Card(
+            if (team)
+              Card(
               child: ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFFDECEC),
