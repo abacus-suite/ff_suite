@@ -214,8 +214,38 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
         ),
       );
 
+  /// A report that can also be a PDF asks which one; the others are Excel only.
+  Future<String?> _chooseFormat() async {
+    if (widget.report['pdf'] != true) return 'xlsx';
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Download as', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
+          ),
+          ListTile(
+              leading: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.danger),
+              title: const Text('PDF', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('With the photos'),
+              onTap: () => Navigator.pop(sheet, 'pdf')),
+          ListTile(
+              leading: const Icon(Icons.table_chart_rounded, color: AppColors.success),
+              title: const Text('Excel', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () => Navigator.pop(sheet, 'xlsx')),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _export() async {
-    final query = {..._query};
+    final format = await _chooseFormat();
+    if (format == null || !mounted) return;
+    final query = {..._query, 'format': format};
     if (_manager) {
       final who = await _chooseDownloadFor();
       if (who == null || !mounted) return;
@@ -228,7 +258,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
           as Map<String, dynamic>;
       final url = Uri.parse(await Services.api.url('${result['path']}'));
       // The phone's browser saves the .xlsx to Downloads and offers to open it.
-      final saved = await downloadAndSave(url, fallbackName: '${widget.report['key']}_report.xlsx');
+      final saved = await downloadAndSave(url, fallbackName: '${widget.report['key']}_report.$format');
       if (saved && mounted) showSnack(context, 'Report saved.');
     } catch (e) {
       if (mounted) showProblem(context, e.toString());
@@ -436,7 +466,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
             ],
           ),
           IconButton(
-            tooltip: 'Download Excel',
+            tooltip: widget.report['pdf'] == true ? 'Download PDF or Excel' : 'Download Excel',
             icon: _exporting
                 ? const SizedBox(
                     width: 20,
