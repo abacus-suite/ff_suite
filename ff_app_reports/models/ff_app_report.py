@@ -550,7 +550,7 @@ class FfAppReport(models.AbstractModel):
             '<html><head><meta charset="utf-8"/><style>'
             'body{font-family:Arial,sans-serif;font-size:6px;margin:0}'
             'h2{font-size:14px;margin:0 0 2px}'
-            'table{border-collapse:collapse;width:100%}'
+            'table{border-collapse:collapse;width:100%%}'
             'th{background:#E8EFFF;border:1px solid #9aa;padding:2px 3px;font-size:6px}'
             'td{border:1px solid #cbd;padding:2px 3px;vertical-align:middle}'
             'td.n{text-align:center}'
