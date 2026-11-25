@@ -69,6 +69,7 @@
                             <field name="date_deadline"/>
                             <field name="priority" widget="priority"/>
                             <field name="requires_photo"/>
+                            <field name="onsite_only"/>
                             <field name="is_overdue" invisible="1"/>
                         </group>
                         <group>

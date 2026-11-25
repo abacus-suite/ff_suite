@@ -21,6 +21,8 @@ def task_data(task):
         'state': task.state,
         'is_overdue': task.is_overdue,
         'requires_photo': task.requires_photo,
+        'onsite_only': bool(task.onsite_only and task.partner_id),
+        'onsite_m': task.ONSITE_M,
         'assigned_by': task.assigned_by_employee_id.name or task.assigned_by_id.name or None,
         'started_at': to_iso(task.started_at),
         'done_at': to_iso(task.done_at),

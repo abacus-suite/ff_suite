@@ -49,6 +49,7 @@ class FfTask(models.Model):
     assigned_by_id = fields.Many2one('res.users', default=lambda self: self.env.user, readonly=True)
     assigned_by_employee_id = fields.Many2one('hr.employee', string='Assigned By (App)', readonly=True)
     requires_photo = fields.Boolean(string='Photo Required to Finish')
+    onsite_only = fields.Boolean(string='Onsite Only', help='With a customer set, the task can only be started and finished within %s m of the customer.' % 150)
     started_at = fields.Datetime(readonly=True)
     done_at = fields.Datetime(readonly=True, tracking=True)
     done_note = fields.Text(string='Completion Note')
@@ -144,6 +145,7 @@ class FfTask(models.Model):
             return task  # already there: a retry of an action that went through
         if task.state in ('done', 'cancelled'):
             raise UserError(self.env._('This task is already closed.'))
+        task._ff_check_onsite(data)
         vals = {'state': state}
         if state == 'in_progress':
             vals['started_at'] = fields.Datetime.now()
@@ -169,6 +171,25 @@ class FfTask(models.Model):
         if state == 'done':
             task.message_post(body=self.env._('Finished from the app by %s.', employee.name))
         return task
+
+    ONSITE_M = 150
+
+    def _ff_check_onsite(self, data):
+        """An onsite-only task with a customer is started and finished at the customer, within ONSITE_M metres."""
+        from odoo.addons.ff_base.tools import haversine_m
+        self.ensure_one()
+        partner = self.partner_id
+        if not (self.onsite_only and partner):
+            return
+        lat, lng = data.get('lat'), data.get('lng')
+        if not lat and not lng:
+            raise UserError(self.env._('Switch on your location: this task can only be done at the customer.'))
+        if not (partner.partner_latitude or partner.partner_longitude):
+            raise UserError(self.env._('%s has no location saved, so the %s m check cannot be done.', partner.name, self.ONSITE_M))
+        away = haversine_m(float(lat), float(lng), partner.partner_latitude, partner.partner_longitude)
+        if away > self.ONSITE_M:
+            raise UserError(self.env._('You are %(away)s m from %(name)s. This task can only be done within %(max)s m of the customer.',
+                                       away=int(away), name=partner.name, max=self.ONSITE_M))
 
     @api.model
     def ff_create_from_app(self, manager, data):
@@ -202,6 +223,7 @@ class FfTask(models.Model):
             'date_deadline': data.get('date_deadline') or False,
             'priority': str(data.get('priority') or '0'),
             'requires_photo': bool(data.get('requires_photo')),
+            'onsite_only': bool(data.get('onsite_only')) and bool(data.get('partner_id')),
             'assigned_by_employee_id': manager.id,
         }
         if data.get('partner_id'):
