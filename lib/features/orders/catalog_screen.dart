@@ -24,6 +24,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   final _search = TextEditingController();
   Timer? _debounce;
   List<Map<String, dynamic>> _products = [];
+
+  /// Why the list is empty, when the server knows (an MRP with no products, none shown in the app, ...).
+  String? _emptyReason;
   List<Map<String, dynamic>> _schemes = [];
   int? _categoryId;
 
@@ -121,6 +124,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         _selectedMrpId = _selectedMrpId ?? serverMrpId ?? (_mrpOptions.isNotEmpty ? (_mrpOptions.first['id'] as int) : null);
         _selectedMrpName = serverMrpName ?? _mrpOptions.firstWhere((o) => o['id'] == _selectedMrpId, orElse: () => {})['name'];
         _products = products;
+        _emptyReason = data['empty_reason'] as String?;
         _commercials = Commercials.of(data, widget.client);
       });
     } catch (e) {
@@ -640,7 +644,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
         if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
         Expanded(
           child: _products.isEmpty && !_loading
-              ? const Center(child: Text('No products found', style: TextStyle(color: AppColors.muted)))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Text(_emptyReason ?? 'No products found',
+                        textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+                  ))
               : widget.client != null
                   ? _quantities()
                   : ListView.builder(
