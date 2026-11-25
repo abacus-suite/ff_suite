@@ -18,7 +18,7 @@ import '../../widgets/common.dart';
 import '../clients/clients_screen.dart';
 
 const _stateWords = {'todo': 'To do', 'in_progress': 'In progress', 'done': 'Done', 'cancelled': 'Cancelled'};
-const _priorityWords = {'0': 'Normal', '1': 'High', '2': 'Urgent'};
+const _priorityWords = {'0': 'Low', '1': 'Medium', '2': 'High'};
 
 Color taskStateColour(Map<String, dynamic> task) {
   if (task['is_overdue'] == true) return AppColors.danger;
@@ -342,14 +342,41 @@ class _TaskTile extends StatelessWidget {
   final bool showEmployee;
   final VoidCallback onTap;
 
+  static Widget _tag(String text, Color colour, {IconData? icon}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: colour.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(10)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[Icon(icon, size: 11, color: colour), const SizedBox(width: 3)],
+          Text(text, style: TextStyle(color: colour, fontSize: 11, fontWeight: FontWeight.w800)),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final colour = taskStateColour(task);
     final customer = (task['customer'] as Map?)?['name'];
     final employee = (task['employee'] as Map?)?['name'];
-    final onsite = '${task['visit_type']}'.toLowerCase() == 'onsite';
-    final who = [if (showEmployee && employee != null) '$employee', if (customer != null) '$customer'].join(' · ');
-    // A flat list row: status bar, the title with who it is for, and the status with the due date on the right.
+    final type = asText(task['category_label']) ?? '${task['name']}';
+    final priority = '${task['priority'] ?? '0'}';
+    final priorityColour = priority == '2' ? AppColors.danger : (priority == '1' ? AppColors.warning : AppColors.success);
+    final territory = task['territory'];
+    final overdue = task['is_overdue'] == true;
+    final state = '${task['state']}';
+    final meta = <Widget>[
+      if (task['due'] != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.event_rounded, size: 13, color: overdue ? AppColors.danger : AppColors.muted),
+          const SizedBox(width: 3),
+          Text('${overdue ? 'Overdue · ' : ''}${task['due']}',
+              style: TextStyle(fontSize: 12, fontWeight: overdue ? FontWeight.w800 : FontWeight.w500, color: overdue ? AppColors.danger : AppColors.muted)),
+        ]),
+      if (showEmployee && employee != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.person_rounded, size: 13, color: AppColors.muted),
+          const SizedBox(width: 3),
+          Flexible(child: Text('$employee', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted))),
+        ]),
+    ];
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -360,36 +387,42 @@ class _TaskTile extends StatelessWidget {
             Container(width: 4, margin: const EdgeInsets.only(right: 12), color: colour),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                // 1: the task type and its priority
                 Row(children: [
-                  if (task['priority'] != '0')
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.flag_rounded, size: 15, color: task['priority'] == '2' ? AppColors.danger : AppColors.warning),
-                    ),
                   Expanded(
-                    child: Text('${task['name']}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                    child: Text(type, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
                   ),
+                  const SizedBox(width: 8),
+                  _tag(_priorityWords[priority] ?? 'Low', priorityColour),
                 ]),
-                if (who.isNotEmpty)
+                // 2: the contact and whether it is in the person's own territory
+                if (customer != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(children: [
+                      const Icon(Icons.storefront_rounded, size: 14, color: AppColors.primary),
+                      const SizedBox(width: 4),
+                      Flexible(child: Text('$customer', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                      if (territory != null) ...[
+                        const SizedBox(width: 6),
+                        _tag(territory == 'own' ? 'Own territory' : 'Other territory', territory == 'own' ? AppColors.success : AppColors.warning),
+                      ],
+                    ]),
+                  ),
+                // 3: the due date and the employee
+                if (meta.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(children: [
+                      for (final (i, w) in meta.indexed) ...[if (i > 0) const SizedBox(width: 12), Flexible(child: w)],
+                      if (state == 'in_progress' || state == 'done') ...[
+                        const SizedBox(width: 8),
+                        _tag(state == 'done' ? 'Done' : 'In progress', state == 'done' ? AppColors.success : AppColors.primary),
+                      ],
+                    ]),
                   ),
               ]),
             ),
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(taskStateWord(task), style: TextStyle(color: colour, fontSize: 12.5, fontWeight: FontWeight.w800)),
-              if (task['due'] != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text('${task['due']}', style: const TextStyle(color: AppColors.muted, fontSize: 11.5)),
-                ),
-              if (task['visit_type'] != null)
-                Text(onsite ? 'Onsite' : 'Offsite',
-                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: onsite ? AppColors.success : AppColors.muted)),
-            ]),
           ]),
         ),
       ),
@@ -873,9 +906,9 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
             initialValue: _priority,
             decoration: _deco('Priority', Icons.flag_rounded),
             items: const [
-              DropdownMenuItem(value: '0', child: Text('Normal')),
-              DropdownMenuItem(value: '1', child: Text('High')),
-              DropdownMenuItem(value: '2', child: Text('Urgent')),
+              DropdownMenuItem(value: '0', child: Text('Low')),
+              DropdownMenuItem(value: '1', child: Text('Medium')),
+              DropdownMenuItem(value: '2', child: Text('High')),
             ],
             onChanged: (v) => setState(() => _priority = v ?? '0'),
           ),
