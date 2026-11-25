@@ -112,18 +112,15 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
       final dayStr = fmtDate(_day);
       final mgrFromBeat = ((data['tasks_manager'] as List?) ?? const []).cast<Map<String, dynamic>>();
       final mgrFromTasks = ((taskData['tasks'] as List?) ?? const []).cast<Map<String, dynamic>>();
-
       final byId = <dynamic, Map<String, dynamic>>{};
       for (final t in mgrFromBeat) {
-        final due = asText(t['due']);
-        if (due != null && due.startsWith(dayStr)) {
-          byId[t['id']] = t;
-        }
+        byId[t['id']] = t;
       }
-      for (final t in mgrFromTasks) {
-        final due = asText(t['due']);
-        if (due != null && due.startsWith(dayStr)) {
-          byId[t['id']] = t;
+      // An older server sends no manager list with the day: fall back to the open tasks due that day.
+      if (data['tasks_manager'] == null) {
+        for (final t in mgrFromTasks) {
+          final due = asText(t['due']);
+          if (due != null && due.startsWith(dayStr)) byId[t['id']] = t;
         }
       }
       _managerTasks = byId.values.toList();
@@ -356,7 +353,8 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
       else if (_tab == 1) ..._unplannedTab()
       else ...[ // tab 0 — planned customers
       _filters(plans),
-      if (plans.isEmpty && rows.isEmpty && _filter == 'all')
+      if (_managerTasks.any((t) => t['state'] != 'done')) _managerTasksGroup(),
+      if (plans.isEmpty && rows.isEmpty && _filter == 'all' && !_managerTasks.any((t) => t['state'] != 'done'))
         EmptyView(icon: Icons.event_busy_rounded,
             text: 'No $label planned for this day.\nUse "Add a Visit" to visit anyone.'),
       if (rows.isEmpty && _filter != 'all')
@@ -387,8 +385,8 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
   }
 
   Widget _tabSwitch() {
-    final unplannedTasks = _tasks.where((t) => !_isTaskPlanned(t)).toList();
-    final unplannedTotal = unplannedTasks.length + _managerTasks.length;
+    final unplannedTasks = _tasks.where((t) => !_isTaskPlanned(t) && t['by_manager'] != true).toList();
+    final unplannedTotal = unplannedTasks.length;
     final tabs = [
       (0, 'Planned', null),
       (1, 'Unplanned', unplannedTotal),
@@ -457,9 +455,8 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
 
   /// Tab 1: Unplanned tab showing default two groups: By manager and By self.
   List<Widget> _unplannedTab() {
-    final unplannedTasks = _tasks.where((t) => !_isTaskPlanned(t)).toList();
+    final unplannedTasks = _tasks.where((t) => !_isTaskPlanned(t) && t['by_manager'] != true).toList();
     return [
-      _managerTasksGroup(),
       _taskGroupCard(
         title: 'By self',
         count: unplannedTasks.length,
@@ -494,7 +491,7 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
             ),
             child: const Icon(Icons.assignment_ind_rounded, color: AppColors.purple, size: 20),
           ),
-          title: const Text('By manager', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          title: const Text('By Manager', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
@@ -502,12 +499,12 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
-              '${_managerTasks.length}',
+              '${_managerTasks.where((t) => t['state'] != 'done').length}',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.purple),
             ),
           ),
           children: [
-            if (_managerTasks.isEmpty)
+            if (_managerTasks.every((t) => t['state'] == 'done'))
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(
@@ -515,7 +512,7 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
                 ),
               )
             else
-              for (final (i, t) in _managerTasks.indexed)
+              for (final (i, t) in _managerTasks.where((t) => t['state'] != 'done').toList().indexed)
                 _managerTaskRow(t, i + 1),
           ],
         ),
@@ -628,10 +625,19 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
     if (_tasks.isEmpty) {
       return const [EmptyView(icon: Icons.task_alt_rounded, text: 'No task completed yet.')];
     }
-    final planned = _tasks.where(_isTaskPlanned).toList();
-    final unplanned = _tasks.where((t) => !_isTaskPlanned(t)).toList();
+    final byManager = _tasks.where((t) => t['by_manager'] == true).toList();
+    final planned = _tasks.where((t) => t['by_manager'] != true && _isTaskPlanned(t)).toList();
+    final unplanned = _tasks.where((t) => t['by_manager'] != true && !_isTaskPlanned(t)).toList();
 
     return [
+      if (byManager.isNotEmpty)
+        _taskGroupCard(
+          title: 'By Manager',
+          count: byManager.length,
+          color: AppColors.purple,
+          icon: Icons.assignment_ind_rounded,
+          tasks: byManager,
+        ),
       _taskGroupCard(
         title: 'Planned Tasks',
         count: planned.length,

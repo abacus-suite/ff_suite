@@ -458,7 +458,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return ((_today!['tasks_onsite'] as num?) ?? 0).toInt();
   }
 
+  /// Tasks the manager gave for today, open or finished: they are part of Planned and stay there once done.
   int get _managerTasksCount {
+    if (_today?['tasks_manager_count'] is num) return (_today!['tasks_manager_count'] as num).toInt();
     if (_managerTasksCountState >= 0) return _managerTasksCountState;
     if (_today == null) return 0;
     final todayStr = fmtDate(DateTime.now());
@@ -471,6 +473,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     return 0;
   }
+
+  /// Manager tasks finished at the customer (onsite): they also count under Visited.
+  int get _managerTasksOnsite => (_today?['tasks_manager_onsite'] as num?)?.toInt() ?? 0;
 
   int get _plannedVisits => _plannedClients.length;
 
@@ -1010,7 +1015,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
     final totalPlannedTasks = _unplannedTasksTotal;
-    final onsiteTasks = _unplannedTasksOnsite;
+    final onsiteTasks = _unplannedTasksOnsite + _managerTasksOnsite;
     final managerTasks = _managerTasksCount;
     final totalTasks = totalPlannedTasks + managerTasks;
     final totalPlanned = clients.length + totalTasks;
