@@ -598,6 +598,8 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
       final d = await Services.api.get('/api/v1/outlets/assignable', query: {
         'for': widget.forWhom,
         if (_territory != null) 'territory_id': _territory,
+        // Tags each territory Own / Other for the person the outlets are for.
+        if (_who != null) 'employee_id': _who,
       }) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
@@ -606,6 +608,101 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  /// The District / Territory list grouped by state: tap a state to open it, then pick a territory.
+  Future<void> _pickTerritory() async {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final t in _territories) {
+      groups.putIfAbsent(asText(t['district']) ?? 'Other', () => []).add(t);
+    }
+    final states = groups.keys.toList()..sort();
+    // The person's own territories first in each state.
+    for (final list in groups.values) {
+      list.sort((a, b) {
+        final ao = a['own'] == true ? 0 : 1, bo = b['own'] == true ? 0 : 1;
+        return ao != bo ? ao.compareTo(bo) : '${a['name']}'.compareTo('${b['name']}');
+      });
+    }
+    final hasOwn = _territories.any((t) => t['own'] != null);
+    Widget ownTag(Map<String, dynamic> t) {
+      if (t['own'] == null) return const SizedBox.shrink();
+      final own = t['own'] == true;
+      final colour = own ? AppColors.success : AppColors.warning;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: colour.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(10)),
+        child: Text(own ? 'Own territory' : 'Other territory',
+            style: TextStyle(color: colour, fontSize: 11, fontWeight: FontWeight.w800)),
+      );
+    }
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) {
+        var query = '';
+        return StatefulBuilder(builder: (context, setSheet) {
+          final q = query.trim().toLowerCase();
+          bool matches(Map<String, dynamic> t) => q.isEmpty || '${t['name']}'.toLowerCase().contains(q);
+          return SizedBox(
+            height: MediaQuery.of(sheet).size.height * 0.8,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextField(
+                  onChanged: (v) => setSheet(() => query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search territory…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView(children: [
+                  for (final state in states)
+                    if (groups[state]!.any(matches))
+                      ExpansionTile(
+                        key: PageStorageKey('$state$q'),
+                        initiallyExpanded: q.isNotEmpty || groups[state]!.any((t) => t['id'] == _territory),
+                        leading: const Icon(Icons.map_rounded, color: AppColors.primary),
+                        title: Text(state, style: const TextStyle(fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                            '${groups[state]!.where(matches).length} territories'
+                            '${hasOwn ? ' · ${groups[state]!.where(matches).where((t) => t['own'] == true).length} own' : ''}',
+                            style: const TextStyle(fontSize: 12)),
+                        children: [
+                          for (final t in groups[state]!.where(matches))
+                            ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.only(left: 56, right: 16),
+                              leading: Icon(t['id'] == _territory ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                  color: t['id'] == _territory ? AppColors.primary : AppColors.muted),
+                              title: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                              trailing: ownTag(t),
+                              onTap: () => Navigator.pop(sheet, t['id'] as int),
+                            ),
+                        ],
+                      ),
+                ]),
+              ),
+            ]),
+          );
+        });
+      },
+    );
+    if (picked != null && picked != _territory && mounted) {
+      setState(() {
+        _territory = picked;
+        _picked.clear();
+        _area = null;
+      });
+      _load();
     }
   }
 
@@ -668,7 +765,10 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
           isExpanded: true,
           decoration: _deco(_sales ? 'Assign to *' : 'Assign to (merchandiser) *', Icons.person_rounded),
           items: [for (final m in _people) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']}'))],
-          onChanged: (v) => setState(() => _who = v),
+          onChanged: (v) {
+            setState(() => _who = v);
+            _load();
+          },
         ),
         const SizedBox(height: 12),
         InkWell(
@@ -689,19 +789,23 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
         ),
         if (_sales) ...[
           const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            initialValue: _territory,
-            isExpanded: true,
-            decoration: _deco('District / Territory *', Icons.map_rounded),
-            items: [for (final t in _territories) DropdownMenuItem(value: t['id'] as int, child: Text(territoryLabel(t)))],
-            onChanged: (v) {
-              setState(() {
-                _territory = v;
-                _picked.clear();
-                _area = null;
-              });
-              _load();
-            },
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _territories.isEmpty ? null : _pickTerritory,
+            child: InputDecorator(
+              decoration: _deco('District / Territory *', Icons.map_rounded),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                    _territory == null
+                        ? (_territories.isEmpty ? 'Loading…' : 'Choose state, then territory')
+                        : territoryLabel(_territories.firstWhere((t) => t['id'] == _territory, orElse: () => {'name': '—'})),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: _territory == null ? AppColors.muted : null),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down_rounded),
+              ]),
+            ),
           ),
         ],
         const SizedBox(height: 12),
