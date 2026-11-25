@@ -340,7 +340,7 @@ class FfLeaderReports(models.AbstractModel):
             facts[key]['visits'] += 1
             if 'visit_type' in visit._fields and visit.visit_type == 'offsite':
                 facts[key]['offsite'] += 1
-        for employee, _partner, date, _number, amount, _lines in self._sales_docs(employees, start, end):
+        for employee, _partner, date, _number, amount, _lines, *_ in self._sales_docs(employees, start, end):
             key = (employee.id, self._local(employee, date).date())
             facts[key]['orders'] += 1
             facts[key]['sales'] += amount
