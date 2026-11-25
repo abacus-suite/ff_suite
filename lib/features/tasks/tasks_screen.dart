@@ -517,19 +517,18 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final visitTypeStr = task['visit_type'] != null
         ? ('${task['visit_type']}'.toLowerCase() == 'onsite' ? 'Onsite' : 'Offsite')
         : null;
+    final customer = (task['customer'] as Map?)?['name'] as String?;
+    final territory = task['territory'];
+    final priority = '${task['priority'] ?? '0'}';
+    final priorityColour = priority == '2' ? AppColors.danger : (priority == '1' ? AppColors.warning : AppColors.success);
+    final title = (task['category_label'] as String?) ?? '${task['name']}';
+    final state = '${task['state']}';
     final details = <(IconData, String, String?)>[
       (Icons.person_rounded, 'Assigned to', (task['employee'] as Map?)?['name'] as String?),
-      (Icons.storefront_rounded, 'Customer', (task['customer'] as Map?)?['name'] as String?),
-      if (visitTypeStr != null)
-        (
-          visitTypeStr == 'Onsite' ? Icons.storefront_rounded : Icons.wrong_location_rounded,
-          'Visit Type',
-          visitTypeStr,
-        ),
       (Icons.event_rounded, 'Due', task['due'] as String?),
-      (Icons.flag_rounded, 'Priority', _priorityWords[task['priority']]),
       (Icons.supervisor_account_rounded, 'Given by', task['assigned_by'] as String?),
       (Icons.check_circle_rounded, 'Finished', task['done_at'] == null ? null : fmtTime(task['done_at'])),
+      if (state == 'done' && visitTypeStr != null) (Icons.place_rounded, 'Visit type', visitTypeStr),
       (Icons.notes_rounded, 'Completion note', task['done_note'] as String?),
     ];
     return PopScope(
@@ -548,63 +547,70 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text('${task['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration:
-                                  BoxDecoration(color: colour.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                              child: Text(taskStateWord(task),
-                                  style: TextStyle(color: colour, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                            ),
-                            if (visitTypeStr != null) ...[
-                              const SizedBox(height: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: (visitTypeStr == 'Onsite' ? AppColors.success : AppColors.muted).withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  visitTypeStr,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: visitTypeStr == 'Onsite' ? AppColors.success : AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                    if (task['description'] != null) ...[
+                    // 1: the task type and its priority
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+                      const SizedBox(width: 8),
+                      _TaskTile._tag(_priorityWords[priority] ?? 'Low', priorityColour),
+                    ]),
+                    // 2: the contact and whether it is in the person's own territory
+                    if (customer != null) ...[
                       const SizedBox(height: 10),
-                      Text('${task['description']}', style: const TextStyle(height: 1.4)),
+                      Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        const Icon(Icons.storefront_rounded, size: 18, color: AppColors.primary),
+                        Text(customer, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                        if (territory != null)
+                          _TaskTile._tag(territory == 'own' ? 'Own territory' : 'Other territory',
+                              territory == 'own' ? AppColors.success : AppColors.warning),
+                      ]),
+                    ],
+                    // 3: how it is done and where it stands (a plain To do is not repeated)
+                    Builder(builder: (_) {
+                      final chips = <Widget>[
+                        if (task['onsite_only'] == true)
+                          _TaskTile._tag('Onsite only · within ${task['onsite_m']} m', AppColors.primary, icon: Icons.my_location_rounded),
+                        if (task['requires_photo'] == true)
+                          _TaskTile._tag('Photo required', AppColors.purple, icon: Icons.photo_camera_rounded),
+                        if (task['is_overdue'] == true || state != 'todo') _TaskTile._tag(taskStateWord(task), colour),
+                      ];
+                      return chips.isEmpty
+                          ? const SizedBox.shrink()
+                          : Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(spacing: 8, runSpacing: 6, children: chips));
+                    }),
+                    if (task['description'] != null) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.border)),
+                        child: Text('${task['description']}', style: const TextStyle(height: 1.4)),
+                      ),
                     ],
                   ],
                 ),
               ),
             ),
             Card(
-              child: Column(
-                children: [
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Column(children: [
                   for (final d in details)
                     if ((d.$3 ?? '').isNotEmpty)
-                      ListTile(
-                        dense: true,
-                        leading: Icon(d.$1, color: AppColors.primary),
-                        title: Text(d.$2, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                        subtitle: Text(d.$3!, style: const TextStyle(color: AppColors.text, fontSize: 14.5)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(children: [
+                          Icon(d.$1, size: 18, color: AppColors.primary),
+                          const SizedBox(width: 10),
+                          Text(d.$2, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(d.$3!, textAlign: TextAlign.end,
+                                style: const TextStyle(color: AppColors.text, fontSize: 14.5, fontWeight: FontWeight.w700)),
+                          ),
+                        ]),
                       ),
-                ],
+                ]),
               ),
             ),
             if (widget.canAct && open) ...[
