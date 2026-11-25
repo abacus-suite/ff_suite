@@ -319,7 +319,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                             Center(child: Text('No tasks here', style: TextStyle(color: AppColors.muted))),
                           ])
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
+                            padding: const EdgeInsets.only(bottom: 90),
                             itemCount: tasks.length,
                             itemBuilder: (context, i) => _TaskTile(
                               task: tasks[i],
@@ -347,86 +347,50 @@ class _TaskTile extends StatelessWidget {
     final colour = taskStateColour(task);
     final customer = (task['customer'] as Map?)?['name'];
     final employee = (task['employee'] as Map?)?['name'];
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(width: 4, height: 44, decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(4))),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        if (task['priority'] != '0')
-                          Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: Icon(Icons.flag_rounded,
-                                size: 16, color: task['priority'] == '2' ? AppColors.danger : AppColors.warning),
-                          ),
-                        Expanded(
-                          child: Text('${task['name']}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                        ),
-                      ],
+    final onsite = '${task['visit_type']}'.toLowerCase() == 'onsite';
+    final who = [if (showEmployee && employee != null) '$employee', if (customer != null) '$customer'].join(' · ');
+    // A flat list row: status bar, the title with who it is for, and the status with the due date on the right.
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        padding: const EdgeInsets.fromLTRB(0, 10, 14, 10),
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(width: 4, margin: const EdgeInsets.only(right: 12), color: colour),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Row(children: [
+                  if (task['priority'] != '0')
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.flag_rounded, size: 15, color: task['priority'] == '2' ? AppColors.danger : AppColors.warning),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (showEmployee && employee != null) employee,
-                        if (customer != null) customer,
-                        if (task['due'] != null) 'Due ${task['due']}',
-                      ].join(' · '),
-                      style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(color: colour.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                    child: Text(taskStateWord(task), style: TextStyle(color: colour, fontSize: 12, fontWeight: FontWeight.w700)),
+                  Expanded(
+                    child: Text('${task['name']}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
                   ),
-                  if (task['visit_type'] != null) ...[
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: ('${task['visit_type']}'.toLowerCase() == 'onsite'
-                                ? AppColors.success
-                                : AppColors.muted)
-                            .withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        '${task['visit_type']}'.toLowerCase() == 'onsite' ? 'Onsite' : 'Offsite',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: '${task['visit_type']}'.toLowerCase() == 'onsite'
-                              ? AppColors.success
-                              : AppColors.muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
+                ]),
+                if (who.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                  ),
+              ]),
+            ),
+            const SizedBox(width: 10),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text(taskStateWord(task), style: TextStyle(color: colour, fontSize: 12.5, fontWeight: FontWeight.w800)),
+              if (task['due'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('${task['due']}', style: const TextStyle(color: AppColors.muted, fontSize: 11.5)),
+                ),
+              if (task['visit_type'] != null)
+                Text(onsite ? 'Onsite' : 'Offsite',
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: onsite ? AppColors.success : AppColors.muted)),
+            ]),
+          ]),
         ),
       ),
     );
