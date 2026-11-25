@@ -10,7 +10,7 @@ STATES = [
     ('done', 'Done'),
     ('cancelled', 'Cancelled'),
 ]
-PRIORITIES = [('0', 'Normal'), ('1', 'High'), ('2', 'Urgent')]
+PRIORITIES = [('0', 'Low'), ('1', 'Medium'), ('2', 'High')]
 
 # What the task is: the same codes as the field tasks, so a finished field task can close the assigned one.
 CATEGORIES = [

@@ -7,8 +7,23 @@ from odoo.addons.ff_mobile_api.controllers.clients import to_int, visible_client
 from odoo.addons.ff_mobile_api.controllers.common import ApiError, api_route, body, ok, ref
 
 
+def in_territory(person, partner):
+    """Whether the client is in the territory of the person (mapped to them, or in one of their territories)."""
+    if not (person and partner):
+        return None
+    person, partner = person.sudo(), partner.sudo()
+    if 'ff_employee_ids' in partner._fields and person in partner.ff_employee_ids:
+        return True
+    if 'ff_district_ids' in person._fields and 'ff_district_ids' in partner._fields:
+        mine = person.ff_district_ids | person.ff_secondary_district_ids
+        return bool(mine and partner.ff_district_ids & mine)
+    return None
+
+
 def task_data(task):
+    own = in_territory(task.employee_id, task.partner_id)
     return {
+        'territory': None if own is None else ('own' if own else 'other'),
         'id': task.id,
         'name': task.name,
         'description': task.description or None,
