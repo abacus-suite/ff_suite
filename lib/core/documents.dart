@@ -65,7 +65,11 @@ Future<bool> saveFile(Uint8List bytes, String name) async {
 /// false when the save dialog was dismissed.
 Future<bool> downloadAndSave(Uri url, {String fallbackName = 'report.xlsx'}) async {
   final response = await http.get(url, headers: await Services.api.authHeaders());
-  if (response.statusCode != 200) throw Exception('The download failed (${response.statusCode}).');
+  if (response.statusCode != 200) {
+    // The server explains a refusal in plain text: show it instead of only the number.
+    final said = (response.headers['content-type'] ?? '').startsWith('text/plain') ? response.body.trim() : '';
+    throw Exception(said.isEmpty ? 'The download failed (${response.statusCode}).' : said);
+  }
   final disposition = response.headers['content-disposition'] ?? '';
   final match = RegExp(r"""filename\*?=(?:UTF-8'')?"?([^";]+)"?""").firstMatch(disposition);
   final name = match == null ? fallbackName : Uri.decodeComponent(match.group(1)!);
