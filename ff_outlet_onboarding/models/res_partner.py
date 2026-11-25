@@ -598,7 +598,7 @@ class ResPartner(models.Model):
             'swiggy': bool(p.ff_swiggy), 'zomato': bool(p.ff_zomato),
             'onboarded_date': p.ff_onboarded_date.isoformat() if p.ff_onboarded_date else None,
             'address': p.ff_billing_address or ', '.join(x for x in (p.street, p.street2, p.city, p.zip) if x) or None,
-            'phone': p.phone or p.mobile or p.ff_poc_phone or None,
+            'phone': p.phone or p.ff_poc_phone or None,
             'lat': p.partner_latitude or None, 'lng': p.partner_longitude or None,
             'photos': p.ff_photo_count if 'ff_photo_count' in p._fields else None,
         }
