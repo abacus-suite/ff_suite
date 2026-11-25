@@ -645,7 +645,9 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
   String? _category;
   int? _partnerId;
   String? _partnerName;
-  bool _onsiteOnly = false;
+  /// Category code -> metres, for the categories the task type says must be done at the customer.
+  Map<String, int> _onsiteRules = {};
+  bool get _onsiteOnly => _partnerId != null && _category != null && _onsiteRules.containsKey(_category);
 
   /// Whether the chosen client is in the territory of the person the task is for (null until known).
   bool? _inTerritory;
@@ -660,6 +662,13 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
   @override
   void initState() {
     super.initState();
+    Services.api.get('/api/v1/tasks/categories').then((rows) {
+      final rules = <String, int>{
+        for (final row in (rows as List).whereType<Map>())
+          if (row['onsite_only'] == true) '${row['code']}': (row['onsite_m'] as num?)?.toInt() ?? 150,
+      };
+      if (mounted) setState(() => _onsiteRules = rules);
+    }).catchError((Object _) {});
     Services.api.get('/api/v1/reports').then((data) {
       final members = (((data as Map)['members'] as List?) ?? []).cast<Map<String, dynamic>>().toList()
         ..sort((a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()));
@@ -724,7 +733,6 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
         'description': _description.text.trim(),
         'employee_id': _employeeId,
         if (_partnerId != null) 'partner_id': _partnerId,
-        if (_partnerId != null && _onsiteOnly) 'onsite_only': true,
         'requires_photo': _photo,
         'priority': _priority,
         'date': fmtDate(_date),
@@ -818,7 +826,6 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
                       onTap: () => setState(() {
                             _partnerId = null;
                             _partnerName = null;
-                            _onsiteOnly = false;
                             _inTerritory = null;
                           }),
                       child: const Icon(Icons.close_rounded, size: 18)),
@@ -854,9 +861,12 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _onsiteOnly,
-              onChanged: (v) => setState(() => _onsiteOnly = v),
+              // Set by the task type: it cannot be changed here.
+              onChanged: null,
               title: const Text('Onsite only', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Can be started and finished only within 150 m of the customer'),
+              subtitle: Text(_onsiteOnly
+                  ? 'Set by the task type: started and finished only within ${_onsiteRules[_category]} m of the customer'
+                  : 'Set by the task type: this task can be done from anywhere'),
             ),
           const SizedBox(height: 4),
           DropdownButtonFormField<String>(
