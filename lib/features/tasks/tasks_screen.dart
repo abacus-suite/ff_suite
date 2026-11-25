@@ -646,6 +646,10 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
   int? _partnerId;
   String? _partnerName;
   bool _onsiteOnly = false;
+
+  /// Whether the chosen client is in the territory of the person the task is for (null until known).
+  bool? _inTerritory;
+  String? _clientTerritory;
   bool _photo = false;
   String _priority = '0';
   bool _busy = false;
@@ -671,6 +675,25 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
     super.dispose();
   }
 
+  Future<void> _checkTerritory() async {
+    if (_partnerId == null || _employeeId == null) {
+      setState(() => _inTerritory = null);
+      return;
+    }
+    final partner = _partnerId, person = _employeeId;
+    try {
+      final d = await Services.api.get('/api/v1/tasks/territory-check',
+          query: {'employee_id': '$person', 'partner_id': '$partner'}) as Map;
+      if (!mounted || partner != _partnerId || person != _employeeId) return;
+      setState(() {
+        _inTerritory = d['in_territory'] == true;
+        _clientTerritory = d['client_territory'] as String?;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _inTerritory = null);
+    }
+  }
+
   Future<void> _pickClient() async {
     final client = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const ClientsScreen(pickMode: true, title: 'Choose client')),
@@ -679,7 +702,9 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
       setState(() {
         _partnerId = client['id'] as int;
         _partnerName = '${client['name']}';
+        _inTerritory = null;
       });
+      _checkTerritory();
     }
   }
 
@@ -743,7 +768,10 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
             isExpanded: true,
             decoration: _deco('Assign to *', Icons.person_rounded),
             items: [for (final m in _members) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']}'))],
-            onChanged: (v) => setState(() => _employeeId = v),
+            onChanged: (v) {
+              setState(() => _employeeId = v);
+              _checkTerritory();
+            },
             validator: (v) => v == null ? 'Choose the employee' : null,
           ),
           const SizedBox(height: 12),
@@ -791,12 +819,37 @@ class _NewTaskScreenState extends State<NewTaskScreen> {
                             _partnerId = null;
                             _partnerName = null;
                             _onsiteOnly = false;
+                            _inTerritory = null;
                           }),
                       child: const Icon(Icons.close_rounded, size: 18)),
                 const Icon(Icons.arrow_drop_down_rounded),
               ]),
             ),
           ),
+          if (_partnerId != null && _inTerritory != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: (_inTerritory! ? AppColors.success : AppColors.warning).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(_inTerritory! ? Icons.check_circle_rounded : Icons.swap_horiz_rounded,
+                        size: 15, color: _inTerritory! ? AppColors.success : AppColors.warning),
+                    const SizedBox(width: 5),
+                    Text(
+                      _inTerritory! ? 'Own territory' : 'Other territory${_clientTerritory != null ? ' · $_clientTerritory' : ''}',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800, color: _inTerritory! ? AppColors.success : AppColors.warning),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
           if (_partnerId != null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
