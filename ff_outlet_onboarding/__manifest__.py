@@ -9,6 +9,7 @@
     'data': [
         'security/ir.model.access.csv',
         'data/ff_partner_option_data.xml',
+        'data/ff_mrp_cron.xml',
         'views/res_partner_views.xml',
         'views/ff_territory_views.xml',
         'views/hr_employee_views.xml',

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="ir_cron_ff_map_mrp_from_territory" model="ir.cron">
+        <field name="name">Field Force: set the MRP of onboarded contacts from their territory</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_map_mrp_from_territory()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- The same, on the contacts chosen in the list. -->
+    <record id="action_ff_map_mrp_from_territory" model="ir.actions.server">
+        <field name="name">Set MRP from territory</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="binding_model_id" ref="base.model_res_partner"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">records.ff_apply_territory_mrp()</field>
+    </record>
+</odoo>
