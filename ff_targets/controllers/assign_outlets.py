@@ -27,17 +27,28 @@ def _area(partner):
 class FieldForceAssignOutletsApi(http.Controller):
 
     @api_route('/api/v1/outlets/assignable', methods=('GET',), manager=True)
-    def assignable(self, employee, territory_id=None, **kw):
-        """The territories to choose from and the outlets in one of them, each with who has it now.
+    def assignable(self, employee, territory_id=None, employee_id=None, **kw):
+        """Every District / Territory (each tagged own or other for the person the outlets are for) and the outlets in
+        the chosen one, each with who has it now.
 
         ``for=sales`` gives the outlets of the chosen District / Territory; ``for=merchandiser`` all outlets in reach.
         """
         who = kw.get('for')
-        outlets = _outlets(employee)
-        districts = outlets.mapped('ff_district_id') | employee.sudo().ff_district_ids \
-            | employee.sudo().ff_secondary_district_ids
+        env = request.env
+        person = env['hr.employee'].sudo().browse(to_int(employee_id)).exists() if employee_id else env['hr.employee']
+        own = (person.ff_district_ids | person.ff_secondary_district_ids) if person and 'ff_district_ids' in person._fields             else env['ff.district']
+        districts = env['ff.district'].sudo().search([])
+        Partner = env['res.partner'].sudo()
+        domain = [('ff_is_client', '=', True), ('ff_category_type', '=', 'outlet'), ('active', '=', True)]
         if territory_id:
-            outlets = outlets.filtered(lambda p: p.ff_district_id.id == to_int(territory_id))
+            # Every outlet of the chosen territory, not only the ones in the manager's own reach: this is where
+            # outlets of another territory are handed over.
+            tid = to_int(territory_id)
+            outlets = Partner.search(domain + ['|', ('ff_district_id', '=', tid), ('ff_secondary_district_ids', 'in', tid)])
+        elif who == 'merchandiser':
+            outlets = _outlets(employee)
+        else:
+            outlets = Partner.browse()
         rows = []
         for partner in outlets.sorted('name')[:1500]:
             holders = partner.ff_employee_ids
@@ -53,7 +64,8 @@ class FieldForceAssignOutletsApi(http.Controller):
                 'assigned_to': ref(holders[:1]) if holders else None,
             })
         return ok({
-            'territories': [{'id': d.id, 'name': d.name, 'district': d.state_id.name or None}
+            'territories': [{'id': d.id, 'name': d.name, 'district': d.state_id.name or None,
+                             'own': (d in own) if person else None}
                             for d in districts.sorted('name')],
             'outlets': rows,
         })
@@ -71,7 +83,8 @@ class FieldForceAssignOutletsApi(http.Controller):
         ids = [to_int(i) for i in (data.get('partner_ids') or []) if to_int(i)]
         if not ids:
             raise ApiError('Choose at least one outlet.', 400, 'invalid')
-        reachable = _outlets(employee).filtered(lambda p: p.id in ids)
+        reachable = request.env['res.partner'].sudo().search([
+            ('id', 'in', ids), ('ff_is_client', '=', True), ('ff_category_type', '=', 'outlet'), ('active', '=', True)])
         if not reachable:
             raise ApiError('None of those outlets is in your reach.', 400, 'invalid')
         since = data.get('from_date') or fields.Date.to_string(employee._ff_today())
