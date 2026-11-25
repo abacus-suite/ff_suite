@@ -100,7 +100,7 @@ class FfLeaveCancel(models.Model):
                     title=self.env._('Leave Auto-Cancelled: %(name)s', name=employee.name),
                     body=self.env._('%(name)s started work on %(date)s. Their leave application was auto-cancelled.',
                                     name=employee.name, date=today),
-                    kind='warning',
+                    kind='info',
                     employee=mgr,
                     record=leave)
 

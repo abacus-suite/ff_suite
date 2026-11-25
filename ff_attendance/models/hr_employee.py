@@ -299,7 +299,7 @@ class HrEmployee(models.Model):
                             title=self.env._('Leave Auto-Cancelled: %(name)s', name=self.name),
                             body=self.env._('%(name)s started work on %(date)s. Their leave application was auto-cancelled.',
                                             name=self.name, date=day),
-                            kind='warning',
+                            kind='info',
                             employee=mgr,
                             record=leave,
                         )
