@@ -151,8 +151,14 @@ class HrEmployee(models.Model):
         if action == 'in':
             if attendance:
                 raise UserError(self.env._('You are already punched in.'))
-            # Auto-cancel any leave covering today (approved or waiting for approval)
-            employee._ff_auto_cancel_leaves_for_checkin(now)
+            # Auto-cancel any leave covering today (approved or waiting for approval). Starting work must never be
+            # refused because the leave could not be tidied up: a failure is logged and the check-in goes on.
+            try:
+                with self.env.cr.savepoint():
+                    employee._ff_auto_cancel_leaves_for_checkin(now)
+            except Exception:  # noqa: BLE001
+                import logging
+                logging.getLogger(__name__).exception('Leave auto-cancel on check-in failed for %s', employee.name)
             # Choose Beat at Check-in is on: a beat must be chosen for the day before checking in.
             if getattr(employee, 'ff_beat_at_checkin', False) and 'ff.beat.plan' in self.env:
                 day = employee._ff_to_local(now).date()
@@ -265,7 +271,12 @@ class HrEmployee(models.Model):
         Cancel = self.env['ff.leave.cancel'].sudo() if 'ff.leave.cancel' in self.env else None
         for leave in leaves:
             if Cancel and hasattr(Cancel, 'ff_auto_cancel_for_checkin'):
-                Cancel.ff_auto_cancel_for_checkin(self, leave, reason='Started work')
+                try:
+                    with self.env.cr.savepoint():
+                        Cancel.ff_auto_cancel_for_checkin(self, leave, reason='Started work')
+                except Exception:  # noqa: BLE001 - one leave that will not cancel does not stop the check-in
+                    import logging
+                    logging.getLogger(__name__).exception('Auto-cancel of leave %s failed', leave.id)
             else:
                 if 'approval_line_ids' in leave._fields:
                     leave.approval_line_ids.filtered(lambda l: l.state == 'pending').write({'state': 'skipped'})
