@@ -93,7 +93,7 @@ class FieldForceReportsApi(http.Controller):
         low, high = _dates(employee, start, end)
         token = _sign({'e': employee.id, 'k': key, 's': low.isoformat(), 'n': high.isoformat(),
                        'm': member or 'me', 'b': data.get('by'), 'st': data.get('status') or None,
-                       'md': data.get('mode') or None,
+                       'md': data.get('mode') or None, 'f': 'pdf' if data.get('format') == 'pdf' else None,
                        'x': int(clock.time()) + LINK_SECONDS})
         # A path: the app puts it on the server address it already talks to.
         return ok({'path': '/api/v1/reports/download?t=%s' % token, 'expires_in': LINK_SECONDS})
@@ -114,7 +114,9 @@ class FieldForceReportsApi(http.Controller):
         except ApiError:
             return request.not_found()
         low, high = fields.Date.to_date(payload['s']), fields.Date.to_date(payload['n'])
-        Report = request.env['ff.app.report'].sudo()
+        pdf = payload.get('f') == 'pdf'
+        # A PDF carries the pictures of the report (the app's list and the Excel sheet do not).
+        Report = request.env['ff.app.report'].sudo().with_context(ff_report_images=pdf)
         data = Report.ff_run(payload['k'], employee, employees, low, high, by=payload.get('b'))
         if data is None:
             return request.not_found()
@@ -126,10 +128,19 @@ class FieldForceReportsApi(http.Controller):
                 data['rows'] = [r for r in data['rows'] if str(r.get(key)) == status]
                 data['totals'] = {c['key']: round(sum(r.get(c['key']) or 0 for r in data['rows']), 2)
                                   for c in data['columns'] if c['total']}
-        content = Report.ff_xlsx(data, who)
-        filename = '%s_%s_%s.xlsx' % (data['title'].replace(' ', '_'), low.isoformat(), high.isoformat())
+        if pdf:
+            try:
+                content = Report.ff_pdf(data, who)
+            except Exception as error:  # noqa: BLE001 - the server may have no PDF engine
+                return request.make_response('A PDF cannot be made on this server (%s).' % error, status=400,
+                                             headers=[('Content-Type', 'text/plain; charset=utf-8')])
+            mime, ext = 'application/pdf', 'pdf'
+        else:
+            content = Report.ff_xlsx(data, who)
+            mime, ext = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'
+        filename = '%s_%s_%s.%s' % (data['title'].replace(' ', '_'), low.isoformat(), high.isoformat(), ext)
         return request.make_response(content, headers=[
-            ('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+            ('Content-Type', mime),
             ('Content-Disposition', 'attachment; filename="%s"' % filename),
             ('Content-Length', str(len(content))),
         ])

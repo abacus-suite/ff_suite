@@ -4,13 +4,16 @@ Each report is a column list plus a row builder over a set of employees and a
 local date range. The app draws the same payload as a list or a table, and the
 Excel export writes it unchanged - one definition, three views.
 """
+import base64
 from datetime import datetime, time, timedelta
 
-from odoo import api, models
+from odoo import api, fields, models
 
 # Column types the app knows how to format.
 TEXT, DATE, TIME, NUMBER, MONEY, HOURS, KM, STATUS = (
     'text', 'date', 'time', 'number', 'money', 'hours', 'km', 'status')
+# A picture: only in the PDF (the app and the Excel sheet leave it out).
+IMAGE = 'image'
 
 
 def col(key, label, kind=TEXT, total=False):
@@ -20,6 +23,9 @@ def col(key, label, kind=TEXT, total=False):
 class FfAppReport(models.AbstractModel):
     _name = 'ff.app.report'
     _description = 'Field Force App Reports'
+
+    # Reports that can also be downloaded as a PDF (the rest are Excel only).
+    PDF_REPORTS = {'client_visit'}
 
     # ------------------------------------------------------------------
     # Catalogue
@@ -80,6 +86,9 @@ class FfAppReport(models.AbstractModel):
                 col('task', 'Task'), col('customer', 'Contact'),
                 col('visit_type', 'Type', STATUS), col('result', 'Result'),
             ], self._tasks)
+            defs['client_visit'] = ('Client Visit Report', 'Every client visit task with its photos, closing stock (CS) '
+                                    'and new order (WT) per product', 'storefront', 'ff.task.log',
+                                    self._client_visit_columns(), self._client_visit)
         return {key: value for key, value in defs.items() if value[3] in self.env}
 
     @api.model
@@ -89,7 +98,7 @@ class FfAppReport(models.AbstractModel):
                 # Folded into the one summary report, which is split inside.
                 'team_summary', 'daily_summary'}
         split = [{'key': k, 'label': v} for k, v in getattr(self, 'SUMMARY_BY', [])]
-        return [dict({'key': key, 'title': d[0], 'description': d[1], 'icon': d[2]},
+        return [dict({'key': key, 'title': d[0], 'description': d[1], 'icon': d[2], 'pdf': key in self.PDF_REPORTS},
                      **({'by': split} if key == 'summary' else {}))
                 for key, d in self._definitions().items() if key not in hide]
 
@@ -109,6 +118,8 @@ class FfAppReport(models.AbstractModel):
         if end < start:
             start, end = end, start
         rows = builder(employees.sudo(), start, end) if employees else []
+        if not self.env.context.get('ff_report_images'):
+            columns = [column for column in columns if column['type'] != IMAGE]
         # The photos and documents behind a row: the app opens them from the row (``attachments``).
         ids = [row['_id'] for row in rows if row.get('_id')]
         if ids and _model in self.env:
@@ -353,6 +364,209 @@ class FfAppReport(models.AbstractModel):
             'phone': partner.phone or '', 'status': self._label(partner, 'ff_approval_state'),
             '_lat': partner.partner_latitude or None, '_lng': partner.partner_longitude or None,
         } for partner in partners]
+
+    # ------------------------------------------------------------------
+    # Client Visit Report: one row per client visit task, closing stock (CS) and new order (WT) per product
+    # ------------------------------------------------------------------
+    def _client_visit_products(self):
+        """[(code, product ids)] of the flavours counted in a visit, in the order they are shown."""
+        Product = self.env['product.product'].sudo()
+        products = Product.ff_flavours() if hasattr(Product, 'ff_flavours') else Product.browse()
+        codes = {}
+        for product in products:
+            tmpl = product.product_tmpl_id
+            code = (tmpl.ff_code() if hasattr(tmpl, 'ff_code') else False) or product.default_code or product.name
+            codes.setdefault(code, []).append(product.id)
+        return list(codes.items())
+
+    def _client_visit_columns(self):
+        products = self._client_visit_products()
+        columns = [
+            col('employee', 'Employee Name'), col('manager', 'Manager Name'), col('designation', 'Designation'),
+            col('date', 'Date', DATE), col('assigned_by', 'Assigned by'),
+            col('status', 'Task Completion Status', STATUS),
+            col('start', 'Start Time'), col('end', 'End Time'), col('exit', 'Location Exit Time'),
+            col('description', 'Description'), col('number', 'Task ID'), col('created', 'Created Timestamp'),
+            col('customer', 'Client/ Site Name'), col('modified', 'Last Modified Timestamp'),
+            col('note', 'Add task description'), col('category', 'Category'), col('orders', 'Add Order'),
+            col('photo', 'Add Photo', IMAGE),
+        ]
+        columns += [col('cs_%s' % code, '%s CS' % code, NUMBER) for code, _ids in products]
+        columns += [col('cs_total', 'TOTAL CS', NUMBER, True), col('photo2', '2nd Picture', IMAGE)]
+        columns += [col('wt_%s' % code, '%s WT' % code, NUMBER) for code, _ids in products]
+        columns += [col('wt_total', 'TOTAL WT', NUMBER, True)]
+        return columns
+
+    def _picture(self, attachment):
+        """A small copy of an attachment as a data URI for the PDF (nothing when it is not a picture)."""
+        if not attachment or not (attachment.mimetype or '').startswith('image/'):
+            return None
+        try:
+            from odoo.tools import image_process
+            small = image_process(base64.b64decode(attachment.datas), size=(220, 220), quality=65)
+            return 'data:image/jpeg;base64,%s' % base64.b64encode(small).decode()
+        except Exception:  # noqa: BLE001 - one bad picture must not stop the report
+            return None
+
+    def _client_visit(self, employees, start, end):
+        env = self.env
+        low, high = self._utc_bounds(start, end)
+        products = self._client_visit_products()
+        by_product = {pid: code for code, ids in products for pid in ids}
+        images = bool(env.context.get('ff_report_images'))
+        stamp = '%d-%m-%Y %I:%M:%S %p'
+        logs = env['ff.task.log'].sudo().search([
+            ('employee_id', 'in', employees.ids), ('task_code', '=', 'client_visit'),
+            ('date', '>=', low), ('date', '<', high)], order='date')
+        assigned = {}
+        if 'ff.task' in env:
+            for task in env['ff.task'].sudo().search([('field_log_id', 'in', logs.ids)]):
+                assigned[task.field_log_id] = task
+        pictures = {}
+        if images and logs:
+            for att in env['ir.attachment'].sudo().search(
+                    [('res_model', '=', 'ff.task.log'), ('res_id', 'in', logs.ids), ('mimetype', 'like', 'image/%')],
+                    order='id'):
+                pictures.setdefault(att.res_id, []).append(att)
+
+        def person(employee):
+            designation = (employee.ff_designation_id.name if 'ff_designation_id' in employee._fields
+                           and employee.ff_designation_id else False)
+            return {
+                'employee': employee.name,
+                'manager': employee.parent_id.name or '',
+                'designation': designation or employee.job_title or employee.job_id.name or '',
+            }
+
+        rows = []
+        for log in logs:
+            employee = log.employee_id
+            task = assigned.get(log.id)
+            visit = log.visit_id
+            begin = visit.check_in_at if visit and visit.check_in_at else log.date
+            finish = visit.check_out_at if visit and visit.check_out_at else log.date
+            cs, wt = {}, {}
+            for line in log.line_ids:
+                code = by_product.get(line.product_id.id)
+                if not code:
+                    continue
+                if line.kind == 'stock':
+                    cs[code] = cs.get(code, 0) + line.quantity
+                elif line.kind == 'order':
+                    wt[code] = wt.get(code, 0) + line.quantity
+            lead = getattr(log.partner_id, 'ff_category_type', '') == 'lead'
+            if task and task.category:
+                category = dict(task._fields['category'].selection).get(task.category)
+            elif lead:
+                category = 'New Lead' if log.lead_outcome in (False, 'onboarded') else 'Lead Follow-up'
+            elif cs:
+                category = 'Check Stock Availability'
+            else:
+                category = 'Client Visit'
+            row = dict(person(employee), **{
+                'date': self._local(employee, log.date).date().isoformat(),
+                'assigned_by': (task.assigned_by_employee_id.name or task.assigned_by_id.name or 'SELF') if task else 'SELF',
+                'status': 'COMPLETED',
+                'start': self._local(employee, begin).strftime(stamp),
+                'end': self._local(employee, finish).strftime(stamp),
+                'exit': self._local(employee, finish).strftime(stamp),
+                'description': log.task_type_id.name or 'Client Visit',
+                'number': log.name,
+                'created': self._local(employee, log.create_date).strftime(stamp),
+                'customer': log.partner_id.display_name or '',
+                'modified': self._local(employee, log.write_date).strftime(stamp),
+                'note': log.outcome_note or log.description or log.demand_reason or log.meeting_update or '',
+                'category': category,
+                'orders': ', '.join(log.demand_ids.mapped('name') + log.order_ids.mapped('name')),
+                'cs_total': sum(cs.values()), 'wt_total': sum(wt.values()),
+                '_id': log.id,
+            })
+            for code, _ids in products:
+                row['cs_%s' % code] = cs.get(code) or None
+                row['wt_%s' % code] = wt.get(code) or None
+            shots = pictures.get(log.id, [])
+            row['photo'] = self._picture(shots[0]) if shots else None
+            row['photo2'] = self._picture(shots[1]) if len(shots) > 1 else None
+            rows.append(row)
+
+        # Visits given as a task and not done yet.
+        if 'ff.task' in env:
+            for task in env['ff.task'].sudo().search([
+                    ('employee_id', 'in', employees.ids), ('category', '=', 'client_visit'),
+                    ('state', 'in', ('todo', 'in_progress')), ('date_deadline', '>=', start),
+                    ('date_deadline', '<=', end)]):
+                employee = task.employee_id
+                row = dict(person(employee), **{
+                    'date': task.date_deadline.isoformat(),
+                    'assigned_by': task.assigned_by_employee_id.name or task.assigned_by_id.name or 'SELF',
+                    'status': 'IN_PROGRESS' if task.state == 'in_progress' else 'NOT_STARTED',
+                    'start': self._local(employee, task.started_at).strftime(stamp) if task.started_at else '',
+                    'description': 'Client Visit', 'number': 'TASK-%s' % task.id,
+                    'created': self._local(employee, task.create_date).strftime(stamp),
+                    'customer': task.partner_id.display_name or '',
+                    'modified': self._local(employee, task.write_date).strftime(stamp),
+                    'note': task.description or '', 'category': 'Client Visit', 'cs_total': 0, 'wt_total': 0,
+                })
+                rows.append(row)
+        rows.sort(key=lambda row: (row['date'], row['employee'], row.get('start') or ''))
+        return rows
+
+    # ------------------------------------------------------------------
+    # PDF
+    # ------------------------------------------------------------------
+    @api.model
+    def ff_pdf(self, data, who=''):
+        """The report payload as a wide landscape PDF (bytes): one table, pictures included where the report has them."""
+        import inspect
+        from html import escape
+        columns = data['columns']
+
+        def show(column, value):
+            if value is None or value == '':
+                return ''
+            if column['type'] == IMAGE:
+                return '<img src="%s" style="height:46px"/>' % value
+            if column['type'] == DATE:
+                try:
+                    return datetime.strptime(value, '%Y-%m-%d').strftime('%d-%m-%Y')
+                except ValueError:
+                    return escape(str(value))
+            if column['type'] in (NUMBER, HOURS, KM):
+                return ('%g' % value) if isinstance(value, (int, float)) else escape(str(value))
+            if column['type'] == MONEY:
+                return '%.2f' % value
+            return escape(str(value))
+
+        head = ''.join('<th>%s</th>' % escape(c['label']) for c in columns)
+        body = ''.join('<tr>%s</tr>' % ''.join(
+            ('<td class="n">%s</td>' if c['type'] in (NUMBER, MONEY) else '<td>%s</td>') % show(c, row.get(c['key']))
+            for c in columns) for row in data['rows'])
+        totals = ''
+        if data.get('totals'):
+            totals = '<tr class="t">%s</tr>' % ''.join(
+                '<td class="n">%s</td>' % (('%g' % data['totals'][c['key']]) if c['key'] in data['totals']
+                                           else ('Total' if i == 0 else '')) for i, c in enumerate(columns))
+        html = (
+            '<html><head><meta charset="utf-8"/><style>'
+            'body{font-family:Arial,sans-serif;font-size:6px;margin:0}'
+            'h2{font-size:14px;margin:0 0 2px}'
+            'table{border-collapse:collapse;width:100%}'
+            'th{background:#E8EFFF;border:1px solid #9aa;padding:2px 3px;font-size:6px}'
+            'td{border:1px solid #cbd;padding:2px 3px;vertical-align:middle}'
+            'td.n{text-align:center}'
+            'tr.t td{font-weight:bold;background:#f4f6fb}'
+            '</style></head><body>'
+            '<h2>%s</h2>'
+            '<div style="font-size:8px;margin-bottom:4px"><b>Date Range:</b> %s to %s &nbsp; '
+            '<b>Data Generated At:</b> %s%s</div>'
+            '<table><tr>%s</tr>%s%s</table></body></html>') % (
+            escape(data['title']), data['start'], data['end'], fields.Datetime.now().strftime('%d-%m-%Y %H:%M'),
+            (' &nbsp; <b>For:</b> %s' % escape(who)) if who else '', head, body, totals)
+        report = self.env['ir.actions.report'].sudo()
+        kwargs = {}
+        if 'landscape' in inspect.signature(report._run_wkhtmltopdf).parameters:
+            kwargs['landscape'] = True
+        return report._run_wkhtmltopdf([html], **kwargs)
 
     # ------------------------------------------------------------------
     # Excel

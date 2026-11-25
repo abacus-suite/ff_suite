@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ff_client_visit_wizard_manager,ff.client.visit.report.wizard manager,model_ff_client_visit_report_wizard,ff_base.group_ff_manager,1,1,1,1

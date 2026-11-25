@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ff_client_visit_report_wizard_form" model="ir.ui.view">
+        <field name="name">ff.client.visit.report.wizard.form</field>
+        <field name="model">ff.client.visit.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Client Visit Report">
+                <group>
+                    <group>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <group>
+                        <field name="employee_ids" widget="many2many_tags"/>
+                    </group>
+                </group>
+                <div class="text-muted">
+                    One row for every client visit task: who, when, the client, the photos, the closing stock (CS)
+                    counted for each product and the new order (WT) taken in that visit.
+                </div>
+                <footer>
+                    <button name="action_pdf" type="object" string="Download PDF" class="btn-primary"/>
+                    <button name="action_xlsx" type="object" string="Download Excel"/>
+                    <button special="cancel" string="Close"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="ff_client_visit_report_action" model="ir.actions.act_window">
+        <field name="name">Client Visit Report</field>
+        <field name="res_model">ff.client.visit.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_ff_reports" name="Reports" parent="ff_base.menu_ff_root" sequence="70"
+              groups="ff_base.group_ff_manager"/>
+    <menuitem id="menu_ff_client_visit_report" name="Client Visit Report" parent="menu_ff_reports"
+              action="ff_client_visit_report_action" sequence="10"/>
+</odoo>
