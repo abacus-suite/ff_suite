@@ -424,10 +424,32 @@ class FfAppReport(models.AbstractModel):
                 assigned[task.field_log_id] = task
         pictures = {}
         if images and logs:
-            for att in env['ir.attachment'].sudo().search(
-                    [('res_model', '=', 'ff.task.log'), ('res_id', 'in', logs.ids), ('mimetype', 'like', 'image/%')],
-                    order='id'):
-                pictures.setdefault(att.res_id, []).append(att)
+            # The photos of a visit live in three places: on the task itself, on the visit (its outcome) and on the
+            # visit's steps (the photo step). Every one of them is looked at, the task's own first.
+            Attachment = env['ir.attachment'].sudo()
+            shots = {}
+
+            def collect(model, ids):
+                if not ids:
+                    return
+                for att in Attachment.search([('res_model', '=', model), ('res_id', 'in', list(ids)),
+                                              ('mimetype', 'like', 'image/')], order='id'):
+                    shots.setdefault((model, att.res_id), []).append(att)
+
+            visits = logs.visit_id
+            steps = env['ff.visit.step.record'].sudo().search([('visit_id', 'in', visits.ids)])                 if visits and 'ff.visit.step.record' in env else env['res.partner']
+            collect('ff.task.log', logs.ids)
+            collect('ff.visit', visits.ids)
+            collect('ff.visit.step.record', steps.ids)
+            steps_of = {}
+            for step in steps:
+                steps_of.setdefault(step.visit_id.id, []).append(step.id)
+            for log in logs:
+                found = list(shots.get(('ff.task.log', log.id), []))
+                found += shots.get(('ff.visit', log.visit_id.id), [])
+                for step_id in steps_of.get(log.visit_id.id, []):
+                    found += shots.get(('ff.visit.step.record', step_id), [])
+                pictures[log.id] = found
 
         def person(employee):
             designation = (employee.ff_designation_id.name if 'ff_designation_id' in employee._fields
