@@ -49,7 +49,11 @@ class FfTask(models.Model):
     assigned_by_id = fields.Many2one('res.users', default=lambda self: self.env.user, readonly=True)
     assigned_by_employee_id = fields.Many2one('hr.employee', string='Assigned By (App)', readonly=True)
     requires_photo = fields.Boolean(string='Photo Required to Finish')
-    onsite_only = fields.Boolean(string='Onsite Only', help='With a customer set, the task can only be started and finished within %s m of the customer.' % 150)
+    onsite_only = fields.Boolean(
+        string='Onsite Only', compute='_compute_onsite', store=True, readonly=True,
+        help='Set by the task type (Geofence Required): with a customer, the task can only be started and finished '
+             'within the radius of the task type of the customer.')
+    onsite_radius = fields.Integer(string='Onsite Radius (m)', compute='_compute_onsite', store=True, readonly=True)
     started_at = fields.Datetime(readonly=True)
     done_at = fields.Datetime(readonly=True, tracking=True)
     done_note = fields.Text(string='Completion Note')
@@ -172,7 +176,23 @@ class FfTask(models.Model):
             task.message_post(body=self.env._('Finished from the app by %s.', employee.name))
         return task
 
-    ONSITE_M = 150
+    DEFAULT_ONSITE_M = 150
+
+    @api.model
+    def ff_onsite_rule(self, category):
+        """(onsite only, radius in metres) for a task category, from the task type of the same code."""
+        if category and 'ff.task.type' in self.env and 'geofence_required' in self.env['ff.task.type']._fields:
+            task_type = self.env['ff.task.type'].sudo().search([('code', '=', category)], limit=1)
+            if task_type and task_type.geofence_required:
+                return True, task_type.geofence_radius or self.DEFAULT_ONSITE_M
+        return False, 0
+
+    @api.depends('category', 'partner_id')
+    def _compute_onsite(self):
+        for task in self:
+            required, radius = self.ff_onsite_rule(task.category)
+            task.onsite_only = bool(required and task.partner_id)
+            task.onsite_radius = radius if task.onsite_only else 0
 
     def _ff_check_onsite(self, data):
         """An onsite-only task with a customer is started and finished at the customer, within ONSITE_M metres."""
@@ -185,11 +205,11 @@ class FfTask(models.Model):
         if not lat and not lng:
             raise UserError(self.env._('Switch on your location: this task can only be done at the customer.'))
         if not (partner.partner_latitude or partner.partner_longitude):
-            raise UserError(self.env._('%s has no location saved, so the %s m check cannot be done.', partner.name, self.ONSITE_M))
+            raise UserError(self.env._('%s has no location saved, so the %s m check cannot be done.', partner.name, self.onsite_radius))
         away = haversine_m(float(lat), float(lng), partner.partner_latitude, partner.partner_longitude)
-        if away > self.ONSITE_M:
+        if away > self.onsite_radius:
             raise UserError(self.env._('You are %(away)s m from %(name)s. This task can only be done within %(max)s m of the customer.',
-                                       away=int(away), name=partner.name, max=self.ONSITE_M))
+                                       away=int(away), name=partner.name, max=self.onsite_radius))
 
     @api.model
     def ff_create_from_app(self, manager, data):
@@ -223,7 +243,6 @@ class FfTask(models.Model):
             'date_deadline': data.get('date_deadline') or False,
             'priority': str(data.get('priority') or '0'),
             'requires_photo': bool(data.get('requires_photo')),
-            'onsite_only': bool(data.get('onsite_only')) and bool(data.get('partner_id')),
             'assigned_by_employee_id': manager.id,
         }
         if data.get('partner_id'):

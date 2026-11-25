@@ -22,7 +22,7 @@ def task_data(task):
         'is_overdue': task.is_overdue,
         'requires_photo': task.requires_photo,
         'onsite_only': bool(task.onsite_only and task.partner_id),
-        'onsite_m': task.ONSITE_M,
+        'onsite_m': task.onsite_radius,
         'assigned_by': task.assigned_by_employee_id.name or task.assigned_by_id.name or None,
         'started_at': to_iso(task.started_at),
         'done_at': to_iso(task.done_at),
@@ -102,3 +102,13 @@ class FieldForceTasksApi(http.Controller):
             'client_territory': partner_districts[:1].name or None,
             'employee_territories': mine.mapped('name')[:5],
         })
+
+    @api_route('/api/v1/tasks/categories', methods=('GET',), manager=True)
+    def categories(self, employee, **kw):
+        """The task categories and which of them must be done at the customer (from the task type)."""
+        Task = request.env['ff.task']
+        rows = []
+        for code, label in Task._fields['category'].selection:
+            onsite, radius = Task.ff_onsite_rule(code)
+            rows.append({'code': code, 'label': label, 'onsite_only': onsite, 'onsite_m': radius or None})
+        return ok(rows)
