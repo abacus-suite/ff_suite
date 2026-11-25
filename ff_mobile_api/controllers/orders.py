@@ -354,13 +354,30 @@ class FieldForceOrdersApi(http.Controller):
         elif mrp_options_recs:
             mrp_opt = mrp_options_recs[:1]
 
+        # A customer without an MRP of its own takes the MRP of its territory.
+        if partner and not mrp_opt:
+            commercial = partner.sudo().commercial_partner_id
+            territory = commercial.ff_territory_id if 'ff_territory_id' in commercial._fields else None
+            if territory and hasattr(territory, 'ff_mrp_option'):
+                found = territory.ff_mrp_option()
+                if found and found in mrp_options_recs:
+                    mrp_opt = found
+
         mrp_lines_map = {}
+        empty_reason = None
         if mrp_opt:
             lines = mrp_opt.line_ids.filtered(lambda l: l.product_id and l.product_id.active and l.product_id.sale_ok)
             mrp_lines_map = {l.product_id.id: l.mrp for l in lines}
-            domain.append(('id', 'in', list(mrp_lines_map.keys())))
+            if mrp_opt.line_ids:
+                domain.append(('id', 'in', list(mrp_lines_map.keys())))
+            else:
+                # An MRP with no products on it cannot narrow the list to nothing: every product of the app is
+                # offered at its own price, and the office is told to fill the MRP in.
+                empty_reason = 'The MRP "%s" has no products yet: showing every product at its own price.' % mrp_opt.name
+                mrp_opt = None
         elif partner:
             domain.append(('id', 'in', []))
+            empty_reason = 'This customer has no MRP, and its territory has none: set the MRP on the customer.'
 
         if partner and mrp_opt:
             mrp_options = [{'id': mrp_opt.id, 'name': mrp_opt.name, 'code': mrp_opt.code}]
@@ -373,7 +390,14 @@ class FieldForceOrdersApi(http.Controller):
         commercials = partner_commercials(partner) if partner and not getattr(partner, 'ff_is_distributor', False) else None
         products = Product.search(domain, order='name', limit=limit, offset=offset)
         rows = [product_data(p, partner, mrp_val=mrp_lines_map.get(p.id) if mrp_opt else None) for p in products]
+        if not rows and mrp_opt and not empty_reason and not q and not category_id:
+            hidden = Product.search_count([('id', 'in', list(mrp_lines_map.keys()))]) if mrp_lines_map else 0
+            empty_reason = (
+                'The MRP "%s" has products, but none of them is available in the field app: tick "Available in Field '
+                'App" on the products.' % mrp_opt.name if hidden else
+                'The products on the MRP "%s" are archived or cannot be sold.' % mrp_opt.name)
         return ok({
+            'empty_reason': empty_reason if not rows else None,
             'total': Product.search_count(domain),
             'commercials': commercials,
             'products': rows,
