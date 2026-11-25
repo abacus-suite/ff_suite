@@ -6,6 +6,7 @@ import '../../core/services.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/member_picker.dart';
+import '../beat/create_beat_screen.dart';
 
 /// Assign Beat: give one of an employee's beats to an employee for a date, once or every week.
 ///
@@ -60,6 +61,19 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
     } finally {
       if (mounted) setState(() => _loadingBeats = false);
     }
+  }
+
+  Future<void> _newBeat() async {
+    final owner = _from ?? _to;
+    if (owner == null) {
+      showProblem(context, 'Choose whose beat it is first.');
+      return;
+    }
+    final made = await Navigator.of(context).push<Object>(
+        MaterialPageRoute(builder: (_) => CreateBeatScreen(member: '$owner', memberName: _nameOf(owner))));
+    if (made == null || !mounted) return;
+    await _loadBeats(owner);
+    if (made is Map && made['id'] is int && mounted) setState(() => _beat = made['id'] as int);
   }
 
   Future<void> _save() async {
@@ -147,6 +161,9 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
         if (_from != null) ...[
           Text('Beats of ${_nameOf(_from)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           const SizedBox(height: 6),
+          OutlinedButton.icon(
+              onPressed: _newBeat, icon: const Icon(Icons.add_road_rounded), label: const Text('Create a new beat')),
+          const SizedBox(height: 6),
           if (_loadingBeats) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
           if (_beatsError != null) Text(_beatsError!, style: const TextStyle(color: AppColors.danger)),
           if (_beats != null && _beats!.isEmpty)
@@ -163,7 +180,9 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
                 subtitle: Text(
                     [
                       if (b['customer_count'] != null || b['outlet_count'] != null) '${b['outlet_count'] ?? b['customer_count']} outlets',
-                      asText(b['state_label'] ?? b['state']),
+                      (b['state_label'] ?? (b['state'] is Map ? null : b['state'])) == null
+                          ? null
+                          : asText(b['state_label'] ?? b['state']),
                     ].whereType<String>().join(' · '),
                     style: const TextStyle(fontSize: 12)),
               ),
