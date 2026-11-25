@@ -27,6 +27,9 @@ class FfApprovalLine(models.Model):
     sequence = fields.Integer(default=10)
     name = fields.Char(required=True)
     user_id = fields.Many2one('res.users', string='Approver', index=True)
+    extra_user_ids = fields.Many2many('res.users', 'ff_approval_line_extra_user_rel', 'line_id', 'user_id',
+                                      string='Also Approves',
+                                      help='Others who received this step at the same time: any of them can approve.')
     state = fields.Selection(LINE_STATES, default='pending', required=True, index=True)
     decided_at = fields.Datetime(readonly=True)
     note = fields.Char()
@@ -68,8 +71,10 @@ class FfApprovable(models.AbstractModel):
         Line = self.env['ff.approval.line'].sudo()
         created = Line.browse()
         for step in flow.step_ids.sorted('sequence'):
-            approver = step._ff_approver_for(self.employee_id)
+            approvers = step._ff_approvers_for(self.employee_id)
+            approver = approvers[:1]
             created |= Line.create({
+                'extra_user_ids': [(6, 0, approvers[1:].ids)],
                 'res_model': self._name,
                 'res_id': self.id,
                 'document_name': self.display_name,
@@ -95,7 +100,7 @@ class FfApprovable(models.AbstractModel):
             lambda row: row.state == 'pending')[:1]
         if not line:
             raise UserError(self.env._('This document is not waiting for an approval.'))
-        if line.user_id != user and not user.has_group('ff_base.group_ff_admin'):
+        if user not in (line.user_id | line.extra_user_ids) and not user.has_group('ff_base.group_ff_admin'):
             raise AccessError(self.env._('%s is waiting for %s.', self.display_name, line.user_id.name))
         line.sudo().write({
             'state': 'approved' if approve else 'rejected',
@@ -130,14 +135,15 @@ class FfApprovable(models.AbstractModel):
             return
         body = self.env._('%(document)s from %(employee)s is waiting for your approval.',
                           document=self.display_name, employee=self.employee_id.name)
-        self.sudo().message_post(body=body, partner_ids=line.user_id.partner_id.ids)
-        self.env['ff.notification'].sudo().ff_push(
-            user=line.user_id,
-            title=self.env._('Approval needed'),
-            body=body,
-            kind='approval',
-            record=self,
-        )
+        for user in line.user_id | line.extra_user_ids:
+            self.sudo().message_post(body=body, partner_ids=user.partner_id.ids)
+            self.env['ff.notification'].sudo().ff_push(
+                user=user,
+                title=self.env._('Approval needed'),
+                body=body,
+                kind='approval',
+                record=self,
+            )
 
     def _ff_notify_owner(self, approved, note=''):
         """Tell the person who claimed, either way."""

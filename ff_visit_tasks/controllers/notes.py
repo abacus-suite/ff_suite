@@ -177,7 +177,7 @@ class FieldForceNotesApi(http.Controller):
     @api_route('/api/v1/notes/to-approve', methods=('GET',), manager=True)
     def to_approve(self, employee, **kw):
         notes = request.env['ff.distributor.note'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'pending')], limit=200)
+            ('employee_id', 'in', employee._ff_approval_scope('note').ids), ('state', '=', 'pending')], limit=200)
         return ok([n.ff_approval_payload() for n in notes])
 
     @api_route('/api/v1/notes/<int:note_id>/<string:decision>', methods=('POST',), manager=True)

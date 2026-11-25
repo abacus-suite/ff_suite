@@ -204,6 +204,9 @@ class FfNotification(models.Model):
         because an approver is an Odoo user who may also be an employee, and a
         claimant is an employee who may not have a login at all.
         """
+        if employee and len(employee) > 1:
+            # Several approvers (manager and immediate reporting person): each gets their own notification.
+            return sum((self.ff_push(title, body, kind, one, None, record) for one in employee), self.browse())
         if user and not employee:
             employee = user.sudo().employee_id
             if not employee and 'hr.employee' in self.env:

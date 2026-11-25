@@ -305,7 +305,7 @@ class HrLeave(models.Model):
         self._ff_refuse_clash(employee, date_from, date_to, values)
         leave = self.sudo().with_context(
             mail_create_nosubscribe=True, leave_skip_date_check=True).create(values)
-        manager = employee.parent_id or (getattr(employee, 'leave_manager_id', False) and employee.leave_manager_id.sudo().employee_id)
+        manager = employee._ff_approvers_for('leave') or (getattr(employee, 'leave_manager_id', False) and employee.leave_manager_id.sudo().employee_id)
         if manager and 'ff.notification' in self.env:
             self.env['ff.notification'].sudo().ff_push(
                 title=self.env._('Leave to Approve'),
@@ -412,7 +412,7 @@ class HrLeave(models.Model):
     @api.model
     def ff_to_approve(self, employee):
         """What this manager has waiting, inside their data access."""
-        team = employee._ff_approval_team()
+        team = employee._ff_approval_scope('leave')
         # The manager first: a request that has their approval is no longer theirs; it waits for HR.
         leaves = self.sudo().search([
             ('employee_id', 'in', team.ids), ('state', '=', 'confirm'),
@@ -451,7 +451,7 @@ class HrLeave(models.Model):
         if second:
             if not self._ff_is_hr_approver(employee):
                 raise AccessError(self.env._('The manager approved this request; HR give the final approval.'))
-        elif self.employee_id not in employee._ff_approval_team():
+        elif self.employee_id not in employee._ff_approval_scope('leave'):
             raise AccessError(self.env._('This request is not yours to decide.'))
         leave = self.sudo()
         if approve and second:

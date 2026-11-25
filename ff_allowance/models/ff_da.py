@@ -181,7 +181,7 @@ class FfDaClaim(models.Model):
         done.write({'state': 'submitted'})
         if 'ff.notification' in self.env:
             for emp in done.mapped('employee_id'):
-                manager_emp = emp.parent_id
+                manager_emp = emp._ff_approvers_for('da')
                 if manager_emp:
                     emp_claims = done.filtered(lambda c: c.employee_id == emp)
                     total = sum(emp_claims.mapped('amount'))
@@ -202,7 +202,7 @@ class FfDaClaim(models.Model):
     def ff_decide_week(self, manager, approve):
         """The manager settles every submitted day of the employee's week at once."""
         for claim in self:
-            if claim.employee_id not in manager._ff_subordinates():
+            if claim.employee_id not in manager._ff_approval_scope('da'):
                 raise UserError(self.env._('That person is not in your team.'))
         submitted = self.filtered(lambda c: c.state == 'submitted')
         submitted.write({

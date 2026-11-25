@@ -120,7 +120,8 @@ class HrLeave(models.Model):
         if not user:
             return plain
         lines = self.env['ff.approval.line'].sudo().search([
-            ('res_model', '=', self._name), ('state', '=', 'pending'), ('user_id', '=', user.id)])
+            ('res_model', '=', self._name), ('state', '=', 'pending'),
+                '|', ('user_id', '=', user.id), ('extra_user_ids', 'in', user.id)])
         waiting = []
         for line in lines:
             leave = line._ff_document()

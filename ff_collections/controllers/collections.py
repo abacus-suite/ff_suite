@@ -156,7 +156,7 @@ class FieldForceCollectionsApi(http.Controller):
         from datetime import timedelta
         since = fields.Datetime.now() - timedelta(days=30)
         records = request.env['ff.collection.deposit'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids),
+            ('employee_id', 'in', employee._ff_approval_scope('collection').ids),
             '|', ('state', '=', 'submitted'), ('write_date', '>=', since)], order='id desc', limit=200)
         done = reviewed_ids(request.env, employee, 'ff.collection.deposit')
         status = {'submitted': 'Waiting for distributor', 'received': 'Distributor approved',
@@ -168,7 +168,7 @@ class FieldForceCollectionsApi(http.Controller):
     def review_deposit(self, employee, deposit_id, **kw):
         check_enabled()
         deposit = request.env['ff.collection.deposit'].sudo().browse(deposit_id).exists()
-        if not deposit or deposit.employee_id not in employee._ff_subordinates():
+        if not deposit or deposit.employee_id not in employee._ff_approval_scope('collection'):
             raise ApiError('Deposit not found.', 404, 'not_found')
         mark_reviewed(request.env, employee, deposit._name, deposit.id)
         return ok({'id': deposit.id, 'reviewed': True})
@@ -179,7 +179,7 @@ class FieldForceCollectionsApi(http.Controller):
         if decision not in ('receive', 'reject'):
             raise ApiError('decision must be "receive" or "reject".')
         deposit = request.env['ff.collection.deposit'].sudo().browse(deposit_id).exists()
-        if not deposit or deposit.employee_id not in employee._ff_subordinates():
+        if not deposit or deposit.employee_id not in employee._ff_approval_scope('collection'):
             raise ApiError('Deposit not found.', 404, 'not_found')
         deposit._ff_decide_as(employee, decision == 'receive')
         return ok(deposit_data(deposit, with_lines=True))

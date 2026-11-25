@@ -156,9 +156,41 @@ class HrEmployee(models.Model):
         direct = self.env['hr.employee'].sudo().search([('parent_id', 'in', self.ids)]) if self else self.browse()
         return (self._ff_subordinates() | direct) - self
 
-    def _ff_is_manager_of(self, employee):
+    REPORTING_FIELD = 'l4e_immediate_reporting_person'
+
+    def _ff_approval_scope(self, kind=None):
+        """The employees whose ``kind`` requests ``self`` may approve, by the routing set for that approval:
+        the Manager, the Immediate Reporting Person, or both (either can approve)."""
+        team = self._ff_approval_team()
+        if not kind or self.REPORTING_FIELD not in self._fields:
+            return team
+        route = self.env['ff.approval.route'].ff_routing(kind)
+        if route == 'manager':
+            return team
+        reporting = self.env['hr.employee'].sudo().search([(self.REPORTING_FIELD, 'in', self.ids)]) - self
+        if route == 'both':
+            return team | reporting
+        # Immediate reporting person only; a person with none named still goes to the manager.
+        return reporting | team.filtered(lambda e: not e.sudo()[self.REPORTING_FIELD])
+
+    def _ff_is_manager_of(self, employee, kind=None):
         self.ensure_one()
-        return employee in self._ff_approval_team()
+        return employee in (self._ff_approval_scope(kind) if kind else self._ff_approval_team())
+
+    def _ff_approvers_for(self, kind=None):
+        """The people to tell (and who may decide) when ``self`` sends a ``kind`` request."""
+        self.ensure_one()
+        emp = self.sudo()
+        manager = emp.parent_id
+        if not kind or self.REPORTING_FIELD not in self._fields:
+            return manager
+        reporting = emp[self.REPORTING_FIELD]
+        route = self.env['ff.approval.route'].ff_routing(kind)
+        if route == 'reporting':
+            return reporting or manager
+        if route == 'both':
+            return manager | reporting
+        return manager
 
     # ------------------------------------------------------------------
     # Mobile app credentials (independent of Odoo user accounts)

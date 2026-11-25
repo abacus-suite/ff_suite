@@ -71,7 +71,7 @@ class FfExpenseRequest(models.Model):
         self.ensure_one()
         user = approver.sudo().user_id
         admin = bool(user and user.has_group('ff_base.group_ff_admin'))
-        if not admin and not approver._ff_is_manager_of(self.employee_id):
+        if not admin and not approver._ff_is_manager_of(self.employee_id, 'payment_request'):
             raise AccessError(self.env._('This request is not yours to decide.'))
         if self.state != 'approval':
             raise UserError(self.env._('This request is not waiting for an approval.'))
@@ -118,12 +118,13 @@ class FfExpenseRequest(models.Model):
         user = employee.user_id
         if user:
             lines = self.env['ff.approval.line'].sudo().search([
-                ('res_model', '=', self._name), ('state', '=', 'pending'), ('user_id', '=', user.id)])
+                ('res_model', '=', self._name), ('state', '=', 'pending'),
+                '|', ('user_id', '=', user.id), ('extra_user_ids', 'in', user.id)])
             for line in lines:
                 rec = line._ff_document()
                 if rec and rec.state == 'approval' and rec._ff_pending_line() == line:
                     ids.add(rec.id)
-        team = employee._ff_approval_team()
+        team = employee._ff_approval_scope('payment_request')
         if team:
             for rec in self.sudo().search([('state', '=', 'approval'), ('employee_id', 'in', team.ids)]):
                 if not rec._ff_pending_line():

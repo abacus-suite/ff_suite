@@ -53,7 +53,7 @@ class FfBeatApp(models.Model):
         """Only somebody above whoever drew it may decide on it."""
         self.ensure_one()
         drawn_by = self.ff_created_by_employee_id
-        return bool(drawn_by and employee and employee._ff_is_manager_of(drawn_by))
+        return bool(drawn_by and employee and employee._ff_is_manager_of(drawn_by, 'beat'))
 
     # ------------------------------------------------------------------
     # From the app
@@ -139,14 +139,15 @@ class FfBeatApp(models.Model):
                 sequence += 10
                 Line.create({'beat_id': beat.id, 'partner_id': partner.id, 'sequence': sequence})
         if pending:
-            manager = employee.parent_id
-            if manager and 'activity_ids' in beat._fields and manager.user_id:
-                try:
-                    beat.activity_schedule(
-                        'mail.mail_activity_data_todo', user_id=manager.user_id.id,
-                        summary=self.env._('New route to approve: %s', beat.display_name))
-                except Exception:
-                    pass
+            manager = employee._ff_approvers_for('beat')
+            if manager and 'activity_ids' in beat._fields:
+                for manager_user in manager.user_id:
+                    try:
+                        beat.activity_schedule(
+                            'mail.mail_activity_data_todo', user_id=manager_user.id,
+                            summary=self.env._('New route to approve: %s', beat.display_name))
+                    except Exception:
+                        pass
             if manager and 'ff.notification' in self.env:
                 self.env['ff.notification'].sudo().ff_push(
                     title=self.env._('New Beat to Approve'),
@@ -213,7 +214,7 @@ class FfBeatApp(models.Model):
             raise UserError(self.env._('%s is already waiting to be deleted.', beat.display_name))
         upcoming = beat._ff_upcoming_plans()
         note = ', '.join(day.isoformat() for day in sorted(set(upcoming.mapped('date')))) or False
-        manager = employee.parent_id
+        manager = employee._ff_approvers_for('beat')
         if not manager:
             beat._ff_archive()
             return beat, 'archived'
@@ -361,7 +362,7 @@ class FfBeatApp(models.Model):
     def _ff_send_back_for_approval(self, employee):
         """An approved route that somebody edited waits for the manager again (Pending re-approval)."""
         self.ensure_one()
-        manager = employee.parent_id
+        manager = employee._ff_approvers_for('beat')
         if self.ff_approval_state != 'approved' or not manager:
             return
         vals = {'ff_approval_state': 'pending'}

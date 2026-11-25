@@ -99,7 +99,7 @@ class FfExpenseRequest(models.Model):
 
     def _ff_notify_manager(self):
         for rec in self:
-            manager = rec.employee_id.parent_id or rec.employee_id.department_id.manager_id
+            manager = rec.employee_id._ff_approvers_for('payment_request') or rec.employee_id.department_id.manager_id
             if not manager:
                 continue
             currency_symbol = rec.currency_id.symbol or '₹'

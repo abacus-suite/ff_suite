@@ -222,7 +222,7 @@ class FieldForceRoutePlanApi(http.Controller):
         """Beats the team drew in the app that wait for a manager."""
         beats = request.env['ff.beat'].sudo().search([
             '|', ('ff_approval_state', '=', 'pending'), ('ff_delete_requested', '=', True),
-            ('ff_created_by_employee_id', 'in', employee._ff_subordinates().ids)])
+            ('ff_created_by_employee_id', 'in', employee._ff_approval_scope('beat').ids)])
         return ok([dict(_beat_for_approval(beat), added_by=ref(beat.ff_created_by_employee_id)) for beat in beats])
 
     @api_route('/api/v1/beats/<int:beat_id>/decide', methods=('POST',))

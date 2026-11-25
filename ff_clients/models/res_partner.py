@@ -254,19 +254,19 @@ class ResPartner(models.Model):
         if not vals.get('parent_id'):
             vals.setdefault('is_company', True)
         partner = self.sudo().create(vals)
-        manager_user = employee.parent_id.user_id
-        if not auto_approve and manager_user:
+        approvers = employee._ff_approvers_for('onboarding')
+        for manager_user in (approvers.user_id if not auto_approve else []):
             try:
                 partner.activity_schedule('mail.mail_activity_data_todo', user_id=manager_user.id,
                                           summary=self.env._('Approve new field contact'))
             except Exception:
                 pass
-        if not auto_approve and employee.parent_id and 'ff.notification' in self.env:
+        if not auto_approve and approvers and 'ff.notification' in self.env:
             self.env['ff.notification'].sudo().ff_push(
                 title=self.env._('New Outlet to Approve'),
                 body=self.env._('%(who)s onboarded %(outlet)s.', who=employee.name, outlet=partner.name),
                 kind='approval',
-                employee=employee.parent_id,
+                employee=approvers,
                 record=partner,
             )
         return partner
@@ -277,7 +277,7 @@ class ResPartner(models.Model):
         if not approver:
             return False
         if creator:
-            return approver._ff_is_manager_of(creator)
+            return approver._ff_is_manager_of(creator, 'onboarding')
         return approver.sudo().ff_access_scope != 'own'
 
     def _ff_check_can_approve(self):

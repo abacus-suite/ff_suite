@@ -319,13 +319,12 @@ class FieldForceTeamApi(http.Controller):
 
     @api_route('/api/v1/approvals', methods=('GET',), manager=True)
     def approvals(self, employee, **kw):
-        team = _team(employee)
         regularisations = request.env['ff.regularisation'].sudo().search([
-            ('employee_id', 'in', team.ids), ('state', '=', 'submitted'),
+            ('employee_id', 'in', employee._ff_approval_scope('regularisation').ids), ('state', '=', 'submitted'),
         ])
         clients = request.env['res.partner'].sudo().search([
             ('ff_is_client', '=', True), ('ff_approval_state', '=', 'pending'),
-            ('ff_created_by_employee_id', 'in', team.ids),
+            ('ff_created_by_employee_id', 'in', employee._ff_approval_scope('onboarding').ids),
         ])
         return ok({
             'regularisation': [regularisation_data(r) for r in regularisations],
@@ -341,7 +340,7 @@ class FieldForceTeamApi(http.Controller):
         if decision not in ('approve', 'reject'):
             raise ApiError('decision must be "approve" or "reject".')
         record = request.env['ff.regularisation'].sudo().browse(record_id).exists()
-        if not record or record.employee_id not in _team(employee):
+        if not record or record.employee_id not in employee._ff_approval_scope('regularisation'):
             raise ApiError('Request not found.', 404, 'not_found')
         record._ff_decide_as(employee, decision == 'approve')
         note_rejection(record, decision == 'approve', employee)

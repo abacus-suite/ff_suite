@@ -123,11 +123,13 @@ class FfLeaveCancel(models.Model):
             rec._ff_cancel_leave()
             return rec
         rec = self.sudo().create({'leave_id': leave.id, 'reason': reason, 'levels': self._ff_levels()})
-        if not employee.sudo().parent_id:
+        approvers = employee.sudo()._ff_approvers_for('leave_cancel')
+        if not approvers:
             # Nobody to ask first: straight to the next step, or done.
             rec._ff_after_manager()
         else:
-            rec._ff_notify_approver(employee.sudo().parent_id)
+            for approver in approvers:
+                rec._ff_notify_approver(approver)
         return rec
 
     # ------------------------------------------------------------------ the approvers
@@ -145,7 +147,7 @@ class FfLeaveCancel(models.Model):
         admin = bool(user and user.has_group('ff_base.group_ff_admin'))
         owner = self.employee_id.sudo()
         if self.state == 'manager':
-            return admin or approver._ff_is_manager_of(owner)
+            return admin or approver._ff_is_manager_of(owner, 'leave_cancel')
         return admin or bool(user and owner.leave_manager_id == user)
 
     def ff_decide(self, approver, approve, reason=''):

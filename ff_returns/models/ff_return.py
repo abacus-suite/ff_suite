@@ -112,7 +112,7 @@ class FfReturn(models.Model):
 
     def ff_decide_as(self, employee, approve):
         self.ensure_one()
-        if self.employee_id not in employee._ff_subordinates():
+        if self.employee_id not in employee._ff_approval_scope('return'):
             raise UserError(self.env._('This return is not yours to decide.'))
         self._ff_decide(approve, employee.user_id or self.env.user)
         return self

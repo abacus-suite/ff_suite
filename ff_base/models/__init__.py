@@ -8,3 +8,4 @@ from . import res_users
 from . import res_company
 from . import res_config_settings
 from . import ff_numbering
+from . import ff_approval_route

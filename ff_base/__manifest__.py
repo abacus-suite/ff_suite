@@ -18,6 +18,7 @@
         'views/hr_employee_views.xml',
         'views/res_config_settings_views.xml',
         'views/ff_menus.xml',
+        'views/ff_approval_route_views.xml',
         'views/ff_app_profile_views.xml',
     ],
     'application': True,

@@ -265,9 +265,9 @@ class FfExpenseClaim(models.Model):
     def action_submit(self):
         for claim in self.filtered(lambda c: c.state == 'draft'):
             claim.state = 'submitted'
-            manager_emp = claim.employee_id.parent_id
+            manager_emp = claim.employee_id._ff_approvers_for('expense')
             manager_user = manager_emp.user_id if manager_emp else False
-            if manager_user:
+            for manager_user in manager_user:
                 claim.sudo().activity_schedule('mail.mail_activity_data_todo', user_id=manager_user.id,
                                                summary=self.env._('Approve expense claim'))
             if manager_emp and 'ff.notification' in self.env:
@@ -289,7 +289,7 @@ class FfExpenseClaim(models.Model):
             return
         approver = user.employee_id
         for claim in self:
-            if not approver or not approver._ff_is_manager_of(claim.employee_id):
+            if not approver or not approver._ff_is_manager_of(claim.employee_id, 'expense'):
                 raise AccessError(self.env._('This claim is outside your data access.'))
 
     def _ff_set_decision(self, approve, approver_user=False):
@@ -356,6 +356,6 @@ class FfExpenseClaim(models.Model):
         """
         self.ensure_one()
         self._ff_store_decision(amount, reason)
-        if not employee._ff_is_manager_of(self.sudo().employee_id):
+        if not employee._ff_is_manager_of(self.sudo().employee_id, 'expense'):
             raise AccessError(self.env._('This claim is outside your data access.'))
         self._ff_set_decision(approve, employee.user_id.id)

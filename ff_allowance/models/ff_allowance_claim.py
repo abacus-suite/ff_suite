@@ -191,9 +191,9 @@ class FfAllowanceClaim(models.Model):
     def action_submit(self):
         for claim in self.filtered(lambda c: c.state == 'draft'):
             claim.state = 'submitted'
-            manager_emp = claim.employee_id.parent_id
+            manager_emp = claim.employee_id._ff_approvers_for('allowance')
             manager_user = manager_emp.user_id if manager_emp else False
-            if manager_user:
+            for manager_user in manager_user:
                 claim.sudo().activity_schedule('mail.mail_activity_data_todo', user_id=manager_user.id,
                                                summary=self.env._('Approve travel allowance'))
             if manager_emp and 'ff.notification' in self.env:
@@ -215,7 +215,7 @@ class FfAllowanceClaim(models.Model):
             return
         approver = user.employee_id
         for claim in self:
-            if not approver or not approver._ff_is_manager_of(claim.employee_id):
+            if not approver or not approver._ff_is_manager_of(claim.employee_id, 'allowance'):
                 raise AccessError(self.env._('This allowance is outside your data access.'))
 
     def _ff_set_decision(self, approve, approver_user=False):
@@ -254,7 +254,7 @@ class FfAllowanceClaim(models.Model):
     def _ff_decide_as(self, employee, approve):
         """Approve or reject from the mobile app on behalf of ``employee``."""
         self.ensure_one()
-        if not employee._ff_is_manager_of(self.sudo().employee_id):
+        if not employee._ff_is_manager_of(self.sudo().employee_id, 'allowance'):
             raise AccessError(self.env._('This allowance is outside your data access.'))
         self._ff_set_decision(approve, employee.user_id.id)
 

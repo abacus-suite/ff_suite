@@ -107,7 +107,7 @@ class FieldForceAllowanceApi(http.Controller):
     def to_approve(self, employee, **kw):
         Claim = request.env['ff.allowance.claim']
         claims = Claim.sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'submitted'),
+            ('employee_id', 'in', employee._ff_approval_scope('allowance').ids), ('state', '=', 'submitted'),
         ], order='date desc')
         # An approval flow decides the queue when one is configured.
         if hasattr(Claim, 'ff_waiting_for') and employee.user_id:
@@ -120,7 +120,7 @@ class FieldForceAllowanceApi(http.Controller):
         if decision not in ('approve', 'reject'):
             raise ApiError('decision must be "approve" or "reject".')
         claim = request.env['ff.allowance.claim'].sudo().browse(claim_id).exists()
-        if not claim or claim.employee_id not in employee._ff_subordinates():
+        if not claim or claim.employee_id not in employee._ff_approval_scope('allowance'):
             raise ApiError('Allowance not found.', 404, 'not_found')
         claim._ff_decide_as(employee, decision == 'approve')
         note_rejection(claim, decision == 'approve', employee)

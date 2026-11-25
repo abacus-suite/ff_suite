@@ -176,7 +176,7 @@ class FieldForceOutletLedgerApi(http.Controller):
         # the distributor's status and whether this manager has looked at it.
         since = fields.Datetime.now() - timedelta(days=30)
         records = request.env['ff.distributor.handover'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids),
+            ('employee_id', 'in', employee._ff_approval_scope('collection').ids),
             '|', ('state', '=', 'handed'), ('write_date', '>=', since)], order='id desc', limit=200)
         done = reviewed_ids(request.env, employee, 'ff.distributor.handover')
         status = {'handed': 'Waiting for distributor', 'confirmed': 'Distributor approved',
@@ -188,7 +188,7 @@ class FieldForceOutletLedgerApi(http.Controller):
     def handover_review(self, employee, handover_id, **kw):
         """The manager has looked at a handover (the distributor decides it)."""
         record = request.env['ff.distributor.handover'].sudo().browse(handover_id).exists()
-        if not record or record.employee_id not in employee._ff_subordinates():
+        if not record or record.employee_id not in employee._ff_approval_scope('collection'):
             raise ApiError('Handover not found.', 404, 'not_found')
         mark_reviewed(request.env, employee, record._name, record.id)
         return ok({'id': record.id, 'reviewed': True})

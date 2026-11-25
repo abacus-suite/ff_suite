@@ -47,7 +47,8 @@ class FfExpenseClaim(models.Model):
     def ff_waiting_for(self, user):
         """Claims this person is the current approver of."""
         lines = self.env['ff.approval.line'].sudo().search([
-            ('res_model', '=', self._name), ('state', '=', 'pending'), ('user_id', '=', user.id),
+            ('res_model', '=', self._name), ('state', '=', 'pending'),
+            '|', ('user_id', '=', user.id), ('extra_user_ids', 'in', user.id),
         ])
         ids = [line.res_id for line in lines if line == line._ff_document().approval_line_ids.sorted(
             'sequence').filtered(lambda row: row.state == 'pending')[:1]]
@@ -87,7 +88,8 @@ class FfAllowanceClaim(models.Model):
     @api.model
     def ff_waiting_for(self, user):
         lines = self.env['ff.approval.line'].sudo().search([
-            ('res_model', '=', self._name), ('state', '=', 'pending'), ('user_id', '=', user.id),
+            ('res_model', '=', self._name), ('state', '=', 'pending'),
+            '|', ('user_id', '=', user.id), ('extra_user_ids', 'in', user.id),
         ])
         ids = [line.res_id for line in lines if line == line._ff_document().approval_line_ids.sorted(
             'sequence').filtered(lambda row: row.state == 'pending')[:1]]

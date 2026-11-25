@@ -235,7 +235,7 @@ class FfDistributorNote(models.Model):
     def ff_decide_as(self, employee, approve):
         """A manager approves or rejects a note from the app: only for somebody in their team."""
         for note in self:
-            if note.employee_id not in employee._ff_subordinates():
+            if note.employee_id not in employee._ff_approval_scope('note'):
                 raise AccessError(self.env._('This note is not from your team.'))
         records = self.with_context(ff_skip_decider=True)
         return records.action_approve() if approve else records.action_reject()

@@ -115,6 +115,21 @@ class FfApprovalStep(models.Model):
             if step.approver_kind == 'user' and not step.user_id:
                 raise ValidationError(self.env._('Choose the person who signs "%s".', step.name))
 
+    ROUTE_CODE = {'ff.expense.claim': 'expense', 'ff.allowance.claim': 'allowance', 'ff.expense.request': 'payment_request'}
+
+    def _ff_approvers_for(self, employee):
+        """Everyone who may sign this step, the first one being the one asked first. A Reporting-manager step follows
+        the Approval Routing setting: Manager, Immediate Reporting Person, or both (either can sign)."""
+        self.ensure_one()
+        if self.approver_kind == 'manager':
+            kind = self.ROUTE_CODE.get(self.flow_id.document)
+            people = employee.sudo()._ff_approvers_for(kind) if kind else employee.sudo().parent_id
+            users = people.mapped('user_id')
+            if users:
+                return users
+        one = self._ff_approver_for(employee)
+        return one if one else self.env['res.users']
+
     def _ff_approver_for(self, employee):
         """Who signs this step for this employee. Empty means nobody could be found."""
         self.ensure_one()

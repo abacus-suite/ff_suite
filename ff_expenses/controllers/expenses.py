@@ -197,7 +197,7 @@ class FieldForceExpensesApi(http.Controller):
     def to_approve(self, employee, **kw):
         Claim = request.env['ff.expense.claim']
         claims = Claim.sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'submitted'),
+            ('employee_id', 'in', employee._ff_approval_scope('expense').ids), ('state', '=', 'submitted'),
         ])
         # With an approval flow the queue is whatever waits on this person's
         # step, which is not always one of their own subordinates.
@@ -211,7 +211,7 @@ class FieldForceExpensesApi(http.Controller):
         if decision not in ('approve', 'reject'):
             raise ApiError('decision must be "approve" or "reject".')
         claim = request.env['ff.expense.claim'].sudo().browse(claim_id).exists()
-        if not claim or claim.employee_id not in employee._ff_subordinates():
+        if not claim or claim.employee_id not in employee._ff_approval_scope('expense'):
             raise ApiError('Claim not found.', 404, 'not_found')
         data = body()
         amount = data.get('amount')

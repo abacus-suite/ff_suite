@@ -64,9 +64,9 @@ class FfRegularisation(models.Model):
     def action_submit(self):
         for rec in self.filtered(lambda r: r.state == 'draft'):
             rec.state = 'submitted'
-            manager_emp = rec.employee_id.parent_id
+            manager_emp = rec.employee_id._ff_approvers_for('regularisation')
             manager_user = manager_emp.user_id if manager_emp else False
-            if manager_user:
+            for manager_user in manager_user:
                 rec.sudo().activity_schedule(
                     'mail.mail_activity_data_todo', user_id=manager_user.id,
                     summary=self.env._('Approve attendance regularisation'))
@@ -87,7 +87,7 @@ class FfRegularisation(models.Model):
             return
         approver = user.employee_id
         for rec in self:
-            if not approver or not approver._ff_is_manager_of(rec.employee_id):
+            if not approver or not approver._ff_is_manager_of(rec.employee_id, 'regularisation'):
                 raise AccessError(self.env._("Only the employee's manager can decide on this request."))
 
     def action_approve(self):
@@ -111,7 +111,7 @@ class FfRegularisation(models.Model):
         """Approve or reject from the mobile app on behalf of ``employee``."""
         self.ensure_one()
         rec = self.sudo()
-        if not employee._ff_is_manager_of(rec.employee_id):
+        if not employee._ff_is_manager_of(rec.employee_id, 'regularisation'):
             raise AccessError(self.env._('This request is outside your data access.'))
         if rec.state != 'submitted':
             raise UserError(self.env._('Only submitted requests can be decided.'))

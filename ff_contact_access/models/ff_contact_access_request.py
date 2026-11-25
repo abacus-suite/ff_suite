@@ -47,7 +47,7 @@ class FfContactAccessRequest(models.Model):
                 employee = rec.employee_id
                 # The app names its manager (checked there); in Odoo the menu itself is for managers.
                 trusted = assigner or self.env.user.has_group('ff_base.group_ff_manager')                     or self.env.user.has_group('ff_base.group_ff_admin')
-                if not trusted or (me and not assigner and not me._ff_is_manager_of(employee)
+                if not trusted or (me and not assigner and not me._ff_is_manager_of(employee, 'contact_access')
                                    and not self.env.user.has_group('ff_base.group_ff_manager')):
                     raise ValidationError(self.env._("Only a manager can assign access."))
         return records
@@ -93,7 +93,7 @@ class FfContactAccessRequest(models.Model):
         for rec in self:
             if rec.state != 'pending':
                 raise ValidationError(self.env._('This request is already decided.'))
-            if not (approver and approver._ff_is_manager_of(rec.employee_id)) and not is_admin:
+            if not (approver and approver._ff_is_manager_of(rec.employee_id, 'contact_access')) and not is_admin:
                 raise ValidationError(self.env._("Only the person's manager can decide this."))
             rec.sudo().write({'state': 'approved' if approve else 'rejected',
                               'decided_by_id': approver.id or False,

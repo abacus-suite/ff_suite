@@ -88,7 +88,7 @@ class FfOvertime(models.Model):
         if not rows:
             raise UserError(self.env._('There is no overtime to send.'))
         rows.write({'state': 'submitted'})
-        manager = employee.sudo().parent_id
+        manager = employee.sudo()._ff_approvers_for('overtime')
         if manager and 'ff.notification' in self.env:
             minutes = sum(rows.mapped('overtime_minutes'))
             self.env['ff.notification'].sudo().ff_push(
@@ -103,7 +103,7 @@ class FfOvertime(models.Model):
         """Approve ``minutes`` of the overtime (0 or a rejection refuses it)."""
         self.ensure_one()
         user = approver.sudo().user_id
-        if not (user and user.has_group('ff_base.group_ff_admin')) and not approver._ff_is_manager_of(self.employee_id):
+        if not (user and user.has_group('ff_base.group_ff_admin')) and not approver._ff_is_manager_of(self.employee_id, 'overtime'):
             raise AccessError(self.env._('This overtime is outside your data access.'))
         if self.state != 'submitted':
             raise UserError(self.env._('This overtime is not waiting for approval.'))

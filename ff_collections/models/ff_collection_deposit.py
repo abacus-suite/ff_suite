@@ -113,8 +113,7 @@ class FfCollectionDeposit(models.Model):
             'client_uuid': uuid,
         })
         collections.write({'deposit_id': deposit.id, 'state': 'submitted'})
-        manager_user = employee.parent_id.user_id
-        if manager_user:
+        for manager_user in employee._ff_approvers_for('collection').user_id:
             deposit.activity_schedule('mail.mail_activity_data_todo', user_id=manager_user.id,
                                       summary=self.env._('Collect the money handed over'))
         return deposit
@@ -125,7 +124,7 @@ class FfCollectionDeposit(models.Model):
             return
         approver = user.employee_id
         for deposit in self:
-            if not approver or not approver._ff_is_manager_of(deposit.employee_id):
+            if not approver or not approver._ff_is_manager_of(deposit.employee_id, 'collection'):
                 raise AccessError(self.env._('This deposit is outside your data access.'))
 
     def _ff_set_state(self, received, user_id=False):
@@ -153,6 +152,6 @@ class FfCollectionDeposit(models.Model):
     def _ff_decide_as(self, employee, received):
         """Receive or reject from the mobile app on behalf of ``employee``."""
         self.ensure_one()
-        if not employee._ff_is_manager_of(self.sudo().employee_id):
+        if not employee._ff_is_manager_of(self.sudo().employee_id, 'collection'):
             raise AccessError(self.env._('This deposit is outside your data access.'))
         self._ff_set_state(received, employee.user_id.id)

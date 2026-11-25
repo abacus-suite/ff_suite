@@ -35,7 +35,7 @@ class FieldForceReturnsApi(http.Controller):
     @api_route('/api/v1/returns/to-approve', methods=('GET',), manager=True)
     def to_approve(self, employee, **kw):
         records = request.env['ff.return'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'submitted')], limit=100)
+            ('employee_id', 'in', employee._ff_approval_scope('return').ids), ('state', '=', 'submitted')], limit=100)
         return ok([record.ff_payload() for record in records])
 
     @api_route('/api/v1/returns/<int:return_id>/<string:decision>', methods=('POST',), manager=True)

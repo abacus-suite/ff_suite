@@ -78,7 +78,7 @@ class FieldForceDaApi(http.Controller):
     @api_route('/api/v1/da/to-approve', methods=('GET',), manager=True)
     def to_approve(self, employee, **kw):
         claims = request.env['ff.da.claim'].sudo().search([
-            ('employee_id', 'in', employee._ff_subordinates().ids), ('state', '=', 'submitted')])
+            ('employee_id', 'in', employee._ff_approval_scope('da').ids), ('state', '=', 'submitted')])
         groups = {}
         for claim in claims:
             groups.setdefault((claim.employee_id.id, claim.week_start), request.env['ff.da.claim'])
@@ -101,7 +101,7 @@ class FieldForceDaApi(http.Controller):
             raise ApiError('decision must be "approve" or "reject".')
         Claim = request.env['ff.da.claim'].sudo()
         claim = Claim.browse(claim_id).exists()
-        if not claim or claim.employee_id not in employee._ff_subordinates():
+        if not claim or claim.employee_id not in employee._ff_approval_scope('da'):
             raise ApiError('Allowance not found.', 404, 'not_found')
         week = Claim.search([('employee_id', '=', claim.employee_id.id), ('week_start', '=', claim.week_start),
                              ('state', '=', 'submitted')])
