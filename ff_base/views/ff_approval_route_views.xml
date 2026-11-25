@@ -6,7 +6,7 @@
         <field name="name">ff.approval.route.list</field>
         <field name="model">ff.approval.route</field>
         <field name="arch" type="xml">
-            <list editable="bottom" create="0" delete="0" decoration-muted="hr_fixed">
+            <list create="0" delete="0" decoration-muted="hr_fixed">
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="when_created"/>
@@ -24,10 +24,22 @@
         <field name="model">ff.approval.route</field>
         <field name="arch" type="xml">
             <form create="0" delete="0">
+                <header>
+                    <field name="hr_fixed" invisible="1"/>
+                    <button name="action_route_manager" string="Send to Manager" type="object"
+                            invisible="hr_fixed or routing == 'manager'"/>
+                    <button name="action_route_reporting" string="Send to Immediate Reporting Person" type="object"
+                            invisible="hr_fixed or routing == 'reporting'"/>
+                    <button name="action_route_both" string="Send to Both" type="object" class="btn-primary"
+                            invisible="hr_fixed or routing == 'both'"/>
+                    <field name="routing" widget="statusbar" readonly="1"/>
+                </header>
                 <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <div class="alert alert-info" role="alert" invisible="not hr_fixed">
+                        HR approvals always go to HR. This one cannot be re-routed.
+                    </div>
                     <group>
-                        <field name="name"/>
-                        <field name="hr_fixed" invisible="1"/>
                         <field name="when_created"/>
                         <field name="why"/>
                         <field name="routing" readonly="hr_fixed"/>
@@ -58,6 +70,31 @@
         <field name="res_model">ff.approval.route</field>
         <field name="view_mode">list,form</field>
         <field name="help">Every approval the app creates, when and why, and who receives it: the Manager, the Immediate Reporting Person, or both at the same time (either can approve).</field>
+    </record>
+
+    <record id="ff_approval_route_set_manager" model="ir.actions.server">
+        <field name="name">Send to Manager</field>
+        <field name="model_id" ref="model_ff_approval_route"/>
+        <field name="binding_model_id" ref="model_ff_approval_route"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">records.action_route_manager()</field>
+    </record>
+    <record id="ff_approval_route_set_reporting" model="ir.actions.server">
+        <field name="name">Send to Immediate Reporting Person</field>
+        <field name="model_id" ref="model_ff_approval_route"/>
+        <field name="binding_model_id" ref="model_ff_approval_route"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">records.action_route_reporting()</field>
+    </record>
+    <record id="ff_approval_route_set_both" model="ir.actions.server">
+        <field name="name">Send to Both</field>
+        <field name="model_id" ref="model_ff_approval_route"/>
+        <field name="binding_model_id" ref="model_ff_approval_route"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">records.action_route_both()</field>
     </record>
 
     <menuitem id="menu_ff_approval_routes" name="Approval Routing" parent="menu_ff_config"

@@ -60,6 +60,19 @@ class FfApprovalRoute(models.Model):
     def ff_routing(self, code):
         return self._ff_routing_cached(code) if code else 'manager'
 
+    def _ff_set_routing(self, routing):
+        self.filtered(lambda r: not r.hr_fixed).write({'routing': routing})
+        return True
+
+    def action_route_manager(self):
+        return self._ff_set_routing('manager')
+
+    def action_route_reporting(self):
+        return self._ff_set_routing('reporting')
+
+    def action_route_both(self):
+        return self._ff_set_routing('both')
+
     def write(self, vals):
         self.env.registry.clear_cache()
         return super().write(vals)
