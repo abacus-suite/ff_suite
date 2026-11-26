@@ -292,7 +292,6 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     String rejectLabel = 'Reject',
     Future<bool> Function(bool approve)? onDecide,
     _Detail? detail,
-    bool reviewFirst = false,
       bool reviewOnly = false,
     bool reviewed = false,
     String? reviewStatus,
@@ -361,15 +360,6 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                           color: reviewed ? AppColors.success : AppColors.muted),
                     ),
                   ])
-                else if (reviewFirst && detail != null)
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: busy ? null : view,
-                      icon: const Icon(Icons.touch_app_rounded, size: 18),
-                      label: const Text('Tap to Review'),
-                    ),
-                  )
                 else
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   OutlinedButton(
@@ -380,7 +370,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                   const SizedBox(width: 8),
                   FilledButton(onPressed: busy ? null : () => go(true), child: Text(approveLabel)),
                 ]),
-                if (detail != null && !reviewFirst)
+                if (detail != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Row(children: [
@@ -627,43 +617,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       case 'contacts':
         return [
           for (final c in rows)
-            _card(
-              kind: 'client',
-              approveLabel: 'Accept',
-              // An onboarded outlet is opened and read first: Accept and Reject are on its details.
-              reviewFirst: true,
-              detail: _Detail(title: '${c['name']}', status: 'Waiting for review', amount: null, facts: [
-                ('Submitted by', '${(c['added_by'] as Map?)?['name'] ?? '-'}'),
-                ('Added on', fmtTime(c['added_at'])),
-                ('Status', _txt(c['status_label']) ?? 'New Lead – waiting'),
-                ('Category', _txt(c['category']) ?? _txt(c['category_type']) ?? '-'),
-                if (_txt(c['gstin'] ?? c['vat']) != null) ('GSTIN', _txt(c['gstin'] ?? c['vat'])!),
-                if (_txt(c['region']) != null) ('Region', _txt(c['region'])!),
-                if (_txt(c['district']) != null || _txt(c['territory']) != null)
-                  ('District / Territory', [_txt(c['district']), _txt(c['territory'])].whereType<String>().join(' · ')),
-                if (_txt(c['distributor']) != null) ('Distributor', _txt(c['distributor'])!),
-                if (_txt(c['mrp_category']) != null) ('MRP category', _txt(c['mrp_category'])!),
-                if (_txt(c['scheme']) != null || _txt(c['margin']) != null)
-                  ('Scheme · Margin', '${_txt(c['scheme']) ?? '-'} · ${_txt(c['margin']) ?? '-'}'),
-                if (c['swiggy'] != null || c['zomato'] != null)
-                  ('Swiggy · Zomato', '${c['swiggy'] == true ? 'Yes' : 'No'} · ${c['zomato'] == true ? 'Yes' : 'No'}'),
-                if (_txt(c['onboarded_date']) != null) ('Onboarded date', _txt(c['onboarded_date'])!),
-                ('Address', '${c['address'] ?? '-'}'),
-                ('Phone', '${c['phone'] ?? '-'}'),
-                ('GPS', c['lat'] != null ? 'Location captured' : 'No location'),
-              ], lineHead: const [], lines: const [], note: 'The outlet becomes Onboarded only after you accept it.', steps: const [],
-                  distributor: '${c['category_type']}' == 'distributor',
-                  pictures: ((c['pictures'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList()),
-              id: c['id'] as int,
-              icon: Icons.storefront_rounded,
-              color: color,
-              title: '${c['name']}',
-              lines: [
-                'Added by ${(c['added_by'] as Map?)?['name'] ?? '-'} · ${fmtTime(c['added_at'])}',
-                if (c['address'] != null) '${c['address']}',
-                if (c['phone'] != null) 'Phone ${c['phone']}',
-                c['lat'] != null ? 'GPS location captured' : 'No GPS location',
-              ],
+            OnboardRow(
+              contact: c,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => OnboardDetailScreen(
+                      contact: c, onDecide: (approve) => _decide('client', c['id'] as int, approve)))),
             ),
         ];
       case 'expenses':
@@ -896,7 +854,15 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     final kind = widget.start == null ? null : _kinds.firstWhere((k) => k.$1 == widget.start);
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: Text(kind?.$2 ?? 'Approvals')),
+      appBar: AppBar(
+        title: kind?.$1 == 'contacts'
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(kind!.$2, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+                Text('Approvals · ${_count(kind.$1)} waiting',
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
+              ])
+            : Text(kind?.$2 ?? 'Approvals'),
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading
@@ -923,7 +889,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                       ],
                     ),
                   ] else ...[
-                    Container(
+                    if (kind.$1 != 'contacts') Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(color: kind.$5.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
                       child: Row(children: [
@@ -957,18 +923,12 @@ class _Detail {
     this.lines = const [],
     this.note,
     this.steps = const [],
-    this.pictures,
-    this.distributor = false,
     this.linesTitle = 'Items',
   });
 
   /// What the lines below the details are: items of a request, or the outlets of a beat.
   final String linesTitle;
 
-  /// An onboarded outlet or distributor: its pictures (`[{id, label}]`), shown on the page; the decision then
-  /// leads to the Reviewed page.
-  final List<Map<String, dynamic>>? pictures;
-  final bool distributor;
 
   final String title;
   final String status;
@@ -1023,13 +983,7 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (!done) return;
-    if (widget.detail.pictures != null) {
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-          builder: (_) => OnboardReviewedScreen(
-              name: widget.detail.title, accepted: approve, distributor: widget.detail.distributor, at: DateTime.now())));
-    } else {
-      Navigator.of(context).pop();
-    }
+    Navigator.of(context).pop();
   }
 
   Widget _card(String title, Widget child) => Container(
@@ -1099,8 +1053,6 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
                 ),
             ]),
           ),
-        if (d.pictures != null && widget.documentId != null)
-          OutletPictures(partnerId: widget.documentId!, pictures: d.pictures!),
         if (widget.documentModel != null && widget.documentId != null)
           DocumentGallery(model: widget.documentModel!, id: widget.documentId!),
         if (d.lines.isNotEmpty)
@@ -1181,7 +1133,7 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
                 child: FilledButton(
                   onPressed: _busy ? null : () => _go(true),
                   style: FilledButton.styleFrom(
-                      backgroundColor: d.pictures != null ? AppColors.success : c,
+                      backgroundColor: c,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
                   child: _busy
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))

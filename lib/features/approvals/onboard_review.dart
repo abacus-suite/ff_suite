@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/format.dart';
 import '../../core/services.dart';
 import '../../core/theme.dart';
 
@@ -89,6 +90,192 @@ class _OutletPicturesState extends State<OutletPictures> {
           ]),
         ),
     ]);
+  }
+}
+
+const _shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// A value as text: the name of a linked record, or null for an empty one.
+String? _value(dynamic v) {
+  if (v is Map) return _value(v['name']);
+  if (v == null || v == false || '$v'.trim().isEmpty) return null;
+  return '$v';
+}
+
+String? _sender(Map<String, dynamic> c) => _value(c['added_by']);
+
+/// "20 Oct", with ", 4:15 pm" when the time is wanted.
+String? _added(Map<String, dynamic> c, {bool time = false}) {
+  final at = parseServerTime(c['added_at']);
+  if (at == null) return null;
+  final day = '${at.day} ${_shortMonths[at.month - 1]}';
+  if (!time) return day;
+  final hour = at.hour % 12 == 0 ? 12 : at.hour % 12;
+  return '$day, $hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'am' : 'pm'}';
+}
+
+/// One onboarded outlet waiting: who sent it and when. Nothing is decided here; tapping opens the review.
+class OnboardRow extends StatelessWidget {
+  const OnboardRow({super.key, required this.contact, required this.onTap});
+
+  final Map<String, dynamic> contact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final by = [if (_sender(contact) != null) 'By ${_sender(contact)}', _added(contact, time: true)].whereType<String>().join(' · ');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.border)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              const CircleAvatar(
+                  backgroundColor: Color(0xFFDDE8FD), child: Icon(Icons.storefront_rounded, color: AppColors.primary, size: 20)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${contact['name']}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                  Text(by, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
+                child: const Text('To review',
+                    style: TextStyle(color: Color(0xFFB45309), fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The outlet as it was onboarded, its pictures, and Accept or Reject; the decision leads to the Reviewed page.
+class OnboardDetailScreen extends StatefulWidget {
+  const OnboardDetailScreen({super.key, required this.contact, required this.onDecide});
+
+  final Map<String, dynamic> contact;
+  final Future<bool> Function(bool approve) onDecide;
+
+  @override
+  State<OnboardDetailScreen> createState() => _OnboardDetailScreenState();
+}
+
+class _OnboardDetailScreenState extends State<OnboardDetailScreen> {
+  bool _busy = false;
+
+  Future<void> _go(bool approve) async {
+    setState(() => _busy = true);
+    final done = await widget.onDecide(approve);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!done) return;
+    final c = widget.contact;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => OnboardReviewedScreen(
+            name: '${c['name']}', accepted: approve, distributor: '${c['category_type']}' == 'distributor', at: DateTime.now())));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.contact;
+    String or(String? v) => v ?? '-';
+    String join(List<String?> parts) => parts.whereType<String>().isEmpty ? '-' : parts.whereType<String>().join(' · ');
+    String yes(dynamic v) => v == true ? 'Yes' : 'No';
+    final onboarded = DateTime.tryParse(_value(c['onboarded_date']) ?? '');
+    final margin = c['margin'] is num ? '${fmtQty(c['margin'] as num)}%' : _value(c['margin']);
+    final rows = <(String, String)>[
+      ('Status', 'Waiting for review'),
+      ('Category', or(_value(c['category']) ?? _value(c['category_type']))),
+      ('GSTIN', or(_value(c['gstin'] ?? c['vat']))),
+      ('Region', or(_value(c['region']))),
+      ('District / Territory', join([_value(c['district']), _value(c['territory'])])),
+      ('Distributor', or(_value(c['distributor']))),
+      ('MRP category', or(_value(c['mrp_category']))),
+      ('Scheme · Margin', join([_value(c['scheme']), margin])),
+      ('Swiggy · Zomato', '${yes(c['swiggy'])} · ${yes(c['zomato'])}'),
+      ('Onboarded date',
+          onboarded == null ? '-' : '${onboarded.day}-${_shortMonths[onboarded.month - 1]}-${onboarded.year}'),
+      ('Address', or(_value(c['address']))),
+      ('Phone', or(_value(c['phone']))),
+    ];
+    final submitted = [if (_sender(c) != null) 'Submitted by ${_sender(c)}', _added(c)].whereType<String>().join(' · ');
+    final pictures = ((c['pictures'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    const shape = StadiumBorder();
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${c['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          Text(submitted, style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.of(context).padding.bottom), children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Outlet details', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+            const SizedBox(height: 6),
+            for (final (label, text) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(text,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            color: label == 'Status' ? const Color(0xFFEA580C) : const Color(0xFF0F172A))),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        OutletPictures(partnerId: c['id'] as int, pictures: pictures),
+        Row(children: [
+          Expanded(
+            child: SizedBox(
+              height: 50,
+              child: OutlinedButton(
+                onPressed: _busy ? null : () => _go(false),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary, side: const BorderSide(color: AppColors.primary), shape: shape),
+                child: const Text('Reject', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SizedBox(
+              height: 50,
+              child: FilledButton(
+                onPressed: _busy ? null : () => _go(true),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.success, shape: shape),
+                child: _busy
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    : const Text('Accept', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ),
+        ]),
+      ]),
+    );
   }
 }
 
