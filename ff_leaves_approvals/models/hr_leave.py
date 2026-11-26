@@ -21,6 +21,19 @@ class HrLeave(models.Model):
     def _ff_chain_pending(self):
         return self.filtered(lambda leave: leave.approval_line_ids.filtered(lambda line: line.state == 'pending'))
 
+    def _ff_start_approval(self):
+        """A manager who works only in the app has no Odoo login for the chain to wait on. The chain would skip them
+        and hand the request straight to HR (or skip every step), so such a request takes the plain route instead:
+        the manager in the app first, then HR as the leave type asks."""
+        self.ensure_one()
+        flow = self.env['ff.approval.flow'].ff_flow_for(self)
+        first = flow.step_ids.sorted('sequence')[:1] if flow else flow
+        if first and first.approver_kind == 'manager' and not first._ff_approvers_for(self.employee_id) \
+                and self.employee_id.sudo()._ff_approvers_for('leave'):
+            self.approval_line_ids.unlink()
+            return False
+        return super()._ff_start_approval()
+
     @api.model_create_multi
     def create(self, vals_list):
         leaves = super().create(vals_list)
@@ -87,7 +100,9 @@ class HrLeave(models.Model):
     def _ff_approval_payload(self):
         """With a chain, the steps are the chain's: who, and where it stands."""
         lines = self.sudo().approval_line_ids.sorted('sequence')
-        if not lines:
+        # No chain, or one that nobody could be found for while the request still waits: the real steps are shown.
+        if not lines or (self.state in ('draft', 'confirm', 'validate1')
+                         and all(line.state == 'skipped' for line in lines)):
             return super()._ff_approval_payload()
         return {
             'source': 'chain',

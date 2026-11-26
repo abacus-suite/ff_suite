@@ -115,7 +115,8 @@ class FfApprovalStep(models.Model):
             if step.approver_kind == 'user' and not step.user_id:
                 raise ValidationError(self.env._('Choose the person who signs "%s".', step.name))
 
-    ROUTE_CODE = {'ff.expense.claim': 'expense', 'ff.allowance.claim': 'allowance', 'ff.expense.request': 'payment_request'}
+    ROUTE_CODE = {'ff.expense.claim': 'expense', 'ff.allowance.claim': 'allowance', 'ff.expense.request': 'payment_request',
+                  'hr.leave': 'leave'}
 
     def _ff_approvers_for(self, employee):
         """Everyone who may sign this step, the first one being the one asked first. A Reporting-manager step follows

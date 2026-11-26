@@ -119,8 +119,11 @@ class HrLeave(models.Model):
         kind = self.holiday_status_id.leave_validation_type if 'leave_validation_type' in self.holiday_status_id._fields else ''
         steps = []
         if kind in ('manager', 'both'):
-            manager = self.employee_id.leave_manager_id if 'leave_manager_id' in self.employee_id._fields else False
-            steps.append({'name': 'Manager', 'approver': manager.name if manager else 'Manager',
+            # Whoever the request was sent to in the app, else the Time Off approver.
+            manager = self.employee_id.sudo()._ff_approvers_for('leave')
+            if not manager and 'leave_manager_id' in self.employee_id._fields:
+                manager = self.employee_id.sudo().leave_manager_id
+            steps.append({'name': 'Manager', 'approver': ', '.join(manager.mapped('name')) if manager else 'Manager',
                           'state': 'done' if self.state in ('validate1', 'validate') else
                           'rejected' if self.state == 'refuse' else 'pending'})
         if kind in ('hr', 'both'):
