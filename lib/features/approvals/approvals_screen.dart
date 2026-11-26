@@ -9,6 +9,7 @@ import '../attendance/overtime_screen.dart' show decideOvertime, overtimeCard;
 import '../attendance/regularisation_screen.dart' show reasons;
 import '../../widgets/documents.dart';
 import '../../widgets/skeleton.dart';
+import 'beat_review.dart';
 import 'note_flow_screen.dart';
 import 'onboard_review.dart';
 
@@ -153,7 +154,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     // Turning a request down always says why; the reason is kept for the Approval Report.
     String? why;
     if (!approve && '${extra['reason'] ?? ''}'.trim().isEmpty) {
-      why = await _askRejectReason();
+      why = await _askRejectReason(kind == 'beat' ? 'Reject this beat?' : 'Reject this request?');
       if (why == null) return false;
     }
     final key = '$kind-$id';
@@ -183,27 +184,48 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   }
 
   /// The reason for turning a request down; null when the manager backs out.
-  Future<String?> _askRejectReason() async {
+  Future<String?> _askRejectReason([String question = 'Reject this request?']) async {
     final reason = TextEditingController();
     final go = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (context, set) => AlertDialog(
-          title: const Text('Reject request'),
-          content: TextField(
-            controller: reason,
-            autofocus: true,
-            minLines: 2,
-            maxLines: 4,
-            onChanged: (_) => set(() {}),
-            decoration: const InputDecoration(labelText: 'Reason for rejecting *', border: OutlineInputBorder()),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: reason.text.trim().isEmpty ? null : () => Navigator.pop(dialog, true),
-              child: const Text('Reject'),
+          backgroundColor: Colors.white,
+          icon: const CircleAvatar(
+              radius: 26,
+              backgroundColor: Color(0xFFFEE2E2),
+              child: Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 28)),
+          title: Text(question, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('A reason is compulsory.', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reason,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => set(() {}),
+              decoration: InputDecoration(
+                  hintText: 'Reason for rejecting',
+                  filled: true,
+                  fillColor: const Color(0xFFF1F5F9),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
             ),
+          ]),
+          actions: [
+            Row(children: [
+              Expanded(
+                child: OutlinedButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: reason.text.trim().isEmpty ? null : () => Navigator.pop(dialog, true),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                  child: const Text('Reject'),
+                ),
+              ),
+            ]),
           ],
         ),
       ),
@@ -416,6 +438,10 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         '$hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'am' : 'pm'}';
   }
 
+  /// "KOC-B10 · Beat 10 – Palarivattom".
+  static String _beatTitle(Map<String, dynamic> b) =>
+      [_txt(b['code']), '${b['name']}'].whereType<String>().join(' · ');
+
   /// "1 outlet", "2 outlets".
   static String _outletCount(Map<String, dynamic> b) {
     final n = ((b['outlet_count'] ?? b['customer_count']) as num?)?.toInt() ?? _beatOutlets(b).length;
@@ -578,40 +604,36 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       case 'beats':
         return [
           for (final b in rows)
-            _card(
-              kind: 'beat',
-              detail: _Detail(
-                  title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}',
-                  status: 'Waiting for you',
-                  amount: null,
-                  facts: [
-                    if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
-                    if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
-                    ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
-                    if (_txt(b['requested_on'] ?? b['create_date']) != null) ('Asked on', _askedOn(b['requested_on'] ?? b['create_date'])),
-                    ('Beat code', _txt(b['code']) ?? '-'),
-                    ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
-                    ('Area', _beatAreas(b) ?? '-'),
-                    ('Outlets', '${b['outlet_count'] ?? b['customer_count'] ?? _beatOutlets(b).length}'),
-                    ('One-time / Recurring', _beatRecurrence(b)),
-                    ('Repeat', _beatRepeat(b)),
-                  ],
-                  linesTitle: 'Outlets',
-                  lineHead: const ['Outlet', 'Area'],
-                  lines: [for (final o in _beatOutlets(b)) [_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '']],
-                  note: null,
-                  steps: const []),
-              id: b['id'] as int,
-              icon: b['delete_requested'] == true ? Icons.delete_outline_rounded : Icons.route_rounded,
-              color: color,
-              title: b['delete_requested'] == true ? 'Delete: ${b['name']}' : '${b['name']}',
+            BeatRow(
+              title: _beatTitle(b),
               lines: [
-                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? ''} · ${_outletCount(b)}',
+                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? '-'} · ${_outletCount(b)}',
                 if (_txt(b['requested_on'] ?? b['create_date']) != null) 'Asked on ${_askedOn(b['requested_on'] ?? b['create_date'])}',
-                if (b['delete_requested'] == true) 'Upcoming planned days: ${b['delete_note'] ?? 'none'}',
-                if (_txt(b['city']) != null) _txt(b['city'])!,
+                if (b['delete_requested'] == true) 'Asks to delete this beat',
               ],
-              onDecide: (a) => _decide('beat', b['id'] as int, a, path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': a}),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => BeatDetailScreen(
+                        title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}',
+                        subtitle: [_txt(b['code']), 'waiting for you'].whereType<String>().join(' · '),
+                        facts: [
+                          if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
+                          if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
+                          ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
+                          if (_txt(b['requested_on'] ?? b['create_date']) != null)
+                            ('Asked on', _askedOn(b['requested_on'] ?? b['create_date'])),
+                          ('Beat code', _txt(b['code']) ?? '-'),
+                          ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
+                          ('Area', _beatAreas(b) ?? '-'),
+                          ('Outlets', '${b['outlet_count'] ?? b['customer_count'] ?? _beatOutlets(b).length}'),
+                          ('One-time / Recurring', _beatRecurrence(b)),
+                          ('Repeat', _beatRepeat(b)),
+                        ],
+                        outlets: [
+                          for (final o in _beatOutlets(b)) (_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '')
+                        ],
+                        onDecide: (approve) => _decide('beat', b['id'] as int, approve,
+                            path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': approve}),
+                      ))),
             ),
         ];
       case 'contacts':
@@ -855,7 +877,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: kind?.$1 == 'contacts'
+        title: kind?.$1 == 'contacts' || kind?.$1 == 'beats'
             ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(kind!.$2, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
                 Text('Approvals · ${_count(kind.$1)} waiting',
@@ -889,7 +911,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                       ],
                     ),
                   ] else ...[
-                    if (kind.$1 != 'contacts') Container(
+                    if (kind.$1 != 'contacts' && kind.$1 != 'beats') Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(color: kind.$5.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
                       child: Row(children: [
@@ -923,11 +945,8 @@ class _Detail {
     this.lines = const [],
     this.note,
     this.steps = const [],
-    this.linesTitle = 'Items',
   });
 
-  /// What the lines below the details are: items of a request, or the outlets of a beat.
-  final String linesTitle;
 
 
   final String title;
@@ -1057,7 +1076,7 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
           DocumentGallery(model: widget.documentModel!, id: widget.documentId!),
         if (d.lines.isNotEmpty)
           _card(
-            '${d.linesTitle} (${d.lines.length})',
+            'Items (${d.lines.length})',
             Column(children: [
               if (d.lineHead.isNotEmpty)
                 Padding(
