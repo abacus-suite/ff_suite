@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/draft_store.dart';
 import '../../core/format.dart';
+import '../../core/photos.dart';
 import '../../core/services.dart';
 import '../../core/theme.dart';
 import '../../widgets/busy.dart';
@@ -39,6 +43,9 @@ class OnboardScreen extends StatefulWidget {
 class _OnboardScreenState extends State<OnboardScreen> {
   int _step = 0;
   String _kind = 'outlet';
+
+  /// The outlet's pictures, by tag (front, signboard): sent with the onboarding for the manager to see.
+  final Map<String, Uint8List> _pictures = {};
   Map<String, dynamic> _options = {};
   final _c = <String, TextEditingController>{};
 
@@ -618,6 +625,8 @@ class _OnboardScreenState extends State<OnboardScreen> {
               'credit_days': _v('credit_days'),
               'margin': _v('margin'),
               'onboarded_date': fmtDate(_onboardedOn),
+              if (_pictures.isNotEmpty)
+                'photos': [for (final e in _pictures.entries) {'tag': e.key, 'data': base64Encode(e.value)}],
             },
           ));
       _saved = true;
@@ -1038,7 +1047,52 @@ class _OnboardScreenState extends State<OnboardScreen> {
         _label('Zomato', required: true),
         _yesNo(_zomato, (v) => setState(() => _zomato = v)),
         if (_zomato == true) ...[const SizedBox(height: 14), _field('zomato_id', 'Zomato ID (optional)')],
+        const SizedBox(height: 14),
+        _label(_outlet ? 'Outlet pictures' : 'Distributor pictures'),
+        Row(children: [
+          _picture('front', 'Front'),
+          const SizedBox(width: 10),
+          _picture('signboard', 'Sign board'),
+        ]),
       ]);
+
+  Widget _picture(String tag, String label) {
+    final bytes = _pictures[tag];
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          final shot = await takePhoto(ImageSource.camera);
+          if (shot != null && mounted) setState(() => _pictures[tag] = shot);
+        },
+        child: Container(
+          height: 110,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+              color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+          child: bytes == null
+              ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(Icons.add_a_photo_rounded, color: AppColors.primary),
+                  const SizedBox(height: 6),
+                  Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                ])
+              : Stack(fit: StackFit.expand, children: [
+                  Image.memory(bytes, fit: BoxFit.cover),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      width: double.infinity,
+                      color: Colors.black54,
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text('$label · retake',
+                          textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
+                    ),
+                  ),
+                ]),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

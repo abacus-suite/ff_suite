@@ -10,6 +10,7 @@ import '../attendance/regularisation_screen.dart' show reasons;
 import '../../widgets/documents.dart';
 import '../../widgets/skeleton.dart';
 import 'note_flow_screen.dart';
+import 'onboard_review.dart';
 
 /// One quick-access place for everything a manager has to decide, sorted into categories with the
 /// number waiting on each. Tap a category to see only its requests.
@@ -634,7 +635,9 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                 ('Address', '${c['address'] ?? '-'}'),
                 ('Phone', '${c['phone'] ?? '-'}'),
                 ('GPS', c['lat'] != null ? 'Location captured' : 'No location'),
-              ], lineHead: const [], lines: const [], note: 'The outlet becomes Onboarded only after you accept it.', steps: const []),
+              ], lineHead: const [], lines: const [], note: 'The outlet becomes Onboarded only after you accept it.', steps: const [],
+                  distributor: '${c['category_type']}' == 'distributor',
+                  pictures: ((c['pictures'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList()),
               id: c['id'] as int,
               icon: Icons.storefront_rounded,
               color: color,
@@ -938,7 +941,14 @@ class _Detail {
     this.lines = const [],
     this.note,
     this.steps = const [],
+    this.pictures,
+    this.distributor = false,
   });
+
+  /// An onboarded outlet or distributor: its pictures (`[{id, label}]`), shown on the page; the decision then
+  /// leads to the Reviewed page.
+  final List<Map<String, dynamic>>? pictures;
+  final bool distributor;
 
   final String title;
   final String status;
@@ -992,7 +1002,14 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
     final done = await widget.onDecide(approve);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (done) Navigator.of(context).pop();
+    if (!done) return;
+    if (widget.detail.pictures != null) {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => OnboardReviewedScreen(
+              name: widget.detail.title, accepted: approve, distributor: widget.detail.distributor, at: DateTime.now())));
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   Widget _card(String title, Widget child) => Container(
@@ -1062,6 +1079,8 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
                 ),
             ]),
           ),
+        if (d.pictures != null && widget.documentId != null)
+          OutletPictures(partnerId: widget.documentId!, pictures: d.pictures!),
         if (widget.documentModel != null && widget.documentId != null)
           DocumentGallery(model: widget.documentModel!, id: widget.documentId!),
         if (d.lines.isNotEmpty)
@@ -1141,7 +1160,9 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
                 height: 52,
                 child: FilledButton(
                   onPressed: _busy ? null : () => _go(true),
-                  style: FilledButton.styleFrom(backgroundColor: c, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: d.pictures != null ? AppColors.success : c,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
                   child: _busy
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                       : Text(widget.approveLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
