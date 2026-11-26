@@ -417,6 +417,21 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     return fromOutlets.isEmpty ? null : fromOutlets.join(', ');
   }
 
+  /// "26 Nov 2026, 5:09 pm", in the phone's time.
+  static String _askedOn(dynamic iso) {
+    final at = parseServerTime(iso);
+    if (at == null) return '-';
+    final hour = at.hour % 12 == 0 ? 12 : at.hour % 12;
+    return '${at.day} ${monthNames[at.month - 1].substring(0, 3)} ${at.year}, '
+        '$hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'am' : 'pm'}';
+  }
+
+  /// "1 outlet", "2 outlets".
+  static String _outletCount(Map<String, dynamic> b) {
+    final n = ((b['outlet_count'] ?? b['customer_count']) as num?)?.toInt() ?? _beatOutlets(b).length;
+    return '$n ${n == 1 ? 'outlet' : 'outlets'}';
+  }
+
   static String _beatRecurrence(Map<String, dynamic> b) {
     final r = '${b['recurrence'] ?? b['route_type'] ?? ''}'.toLowerCase();
     if (r.contains('one') || r == 'once') return 'One-time';
@@ -583,7 +598,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                     if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
                     if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
                     ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
-                    if (_txt(b['requested_on'] ?? b['create_date']) != null) ('Asked on', fmtTime(b['requested_on'] ?? b['create_date'])),
+                    if (_txt(b['requested_on'] ?? b['create_date']) != null) ('Asked on', _askedOn(b['requested_on'] ?? b['create_date'])),
                     ('Beat code', _txt(b['code']) ?? '-'),
                     ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
                     ('Area', _beatAreas(b) ?? '-'),
@@ -600,10 +615,10 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
               color: color,
               title: b['delete_requested'] == true ? 'Delete: ${b['name']}' : '${b['name']}',
               lines: [
-                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? ''}${_txt(b['code']) != null ? ' · ${b['code']}' : ''}',
-                if (_txt(b['requested_on'] ?? b['create_date']) != null) 'Asked on ${fmtTime(b['requested_on'] ?? b['create_date'])}',
+                'Drawn by ${(b['added_by'] as Map?)?['name'] ?? ''} · ${_outletCount(b)}',
+                if (_txt(b['requested_on'] ?? b['create_date']) != null) 'Asked on ${_askedOn(b['requested_on'] ?? b['create_date'])}',
                 if (b['delete_requested'] == true) 'Upcoming planned days: ${b['delete_note'] ?? 'none'}',
-                '${b['customer_count']} customers${b['city'] != null ? ' · ${b['city']}' : ''}',
+                if (_txt(b['city']) != null) _txt(b['city'])!,
               ],
               onDecide: (a) => _decide('beat', b['id'] as int, a, path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': a}),
             ),
