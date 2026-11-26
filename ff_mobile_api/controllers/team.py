@@ -122,6 +122,15 @@ class FieldForceTeamApi(http.Controller):
             row = table.get(person_id)
             return (row[index] or 0) if row else 0
 
+        # Bottles sold, counted as the Employee report counts them: the demand taken in the period, free goods apart.
+        bottles = {}
+        if 'ff.demand.line' in env:
+            for line in env['ff.demand.line'].sudo().search([
+                    ('employee_id', 'in', everyone.ids), ('date', '>=', start_dt), ('date', '<', end_dt),
+                    ('state', '!=', 'cancelled')]):
+                if not getattr(line, 'is_foc', False):
+                    bottles[line.employee_id.id] = bottles.get(line.employee_id.id, 0) + line.quantity
+
         def node(person, deep):
             status = statuses.get(person.id)
             below = under(person)
@@ -136,6 +145,8 @@ class FieldForceTeamApi(http.Controller):
                 'direct_count': len(direct), 'team_count': len(below),
                 'visits_today': value(visits_today, person.id, 0),
                 'visits': value(visits, person.id, 0),
+                'bottles': int(round(bottles.get(person.id, 0))),
+                'team_bottles': int(round(sum(bottles.get(p.id, 0) for p in group))),
                 'sales': round(value(sales, person.id, 1), 2),
                 'collections': round(value(collections, person.id, 1), 2),
                 # Figures for this person together with everybody under them.
@@ -149,6 +160,9 @@ class FieldForceTeamApi(http.Controller):
             return row
 
         data = node(top, bool(expand))
+        # The money overdue from the customers this person can see (the head card of the screen).
+        from .team_manager import _overdue
+        data['team_overdue'] = _overdue(env, top, today)['total']
         if not expand:
             data['children'] = [node(child, False) for child in sorted(children_of.get(top.id, []),
                                                                          key=lambda c: c.name or '')]
