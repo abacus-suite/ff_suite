@@ -442,6 +442,52 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         '$hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'am' : 'pm'}';
   }
 
+  /// The page of one waiting beat: every detail, Edit, Reject and Approve.
+  Route<void> _beatPage(Map<String, dynamic> b) => MaterialPageRoute(
+        builder: (_) => BeatDetailScreen(
+          title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}',
+          subtitle: [_txt(b['code']), 'waiting for you'].whereType<String>().join(' · '),
+          facts: [
+            if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
+            if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
+            ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
+            if (_txt(b['requested_on'] ?? b['create_date']) != null) ('Asked on', _askedOn(b['requested_on'] ?? b['create_date'])),
+            ('Beat code', _txt(b['code']) ?? '-'),
+            ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
+            ('Area', _beatAreas(b) ?? '-'),
+            ('Outlets', '${b['outlet_count'] ?? b['customer_count'] ?? _beatOutlets(b).length}'),
+            ('One-time / Recurring', _beatRecurrence(b)),
+            ('Repeat', _beatRepeat(b)),
+          ],
+          outlets: [for (final o in _beatOutlets(b)) (_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '')],
+          // Only this approves it: saving an edit never does.
+          onDecide: (approve) => _decide('beat', b['id'] as int, approve,
+              path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': approve}),
+          // A request to delete has nothing to edit.
+          onEdit: b['delete_requested'] == true ? null : () => _editBeat(b),
+        ),
+      );
+
+  /// The manager corrects the beat and comes back to its page, showing the saved changes, to Approve or Reject it.
+  Future<bool> _editBeat(Map<String, dynamic> b) async {
+    final creator = b['added_by'] as Map?;
+    final saved = await Navigator.of(context).push<Object>(MaterialPageRoute(
+        builder: (_) => CreateBeatScreen(
+            existing: b,
+            existingOutlets: _beatOutlets(b),
+            member: creator?['id']?.toString(),
+            memberName: creator?['name'] as String?,
+            reviewing: true)));
+    if (saved == null) return false;
+    await _load();
+    if (!mounted) return false;
+    final fresh = (_items['beats'] ?? const []).where((row) => row['id'] == b['id']).firstOrNull;
+    // Still waiting: its page is shown again with the new details. No longer in the list: the page closes.
+    if (fresh == null) return true;
+    Navigator.of(context).pushReplacement(_beatPage(fresh));
+    return false;
+  }
+
   /// "KOC-B10 · Beat 10 – Palarivattom".
   static String _beatTitle(Map<String, dynamic> b) =>
       [_txt(b['code']), '${b['name']}'].whereType<String>().join(' · ');
@@ -625,45 +671,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                 if (_txt(b['requested_on'] ?? b['create_date']) != null) 'Asked on ${_askedOn(b['requested_on'] ?? b['create_date'])}',
                 if (b['delete_requested'] == true) 'Asks to delete this beat',
               ],
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => BeatDetailScreen(
-                        title: b['delete_requested'] == true ? 'Delete ${b['name']}' : '${b['name']}',
-                        subtitle: [_txt(b['code']), 'waiting for you'].whereType<String>().join(' · '),
-                        facts: [
-                          if (b['delete_requested'] == true) ('Request', 'Delete this beat'),
-                          if (b['delete_requested'] == true) ('Planned days that go with it', '${b['delete_note'] ?? 'None'}'),
-                          ('Drawn by', '${(b['added_by'] as Map?)?['name'] ?? '-'}'),
-                          if (_txt(b['requested_on'] ?? b['create_date']) != null)
-                            ('Asked on', _askedOn(b['requested_on'] ?? b['create_date'])),
-                          ('Beat code', _txt(b['code']) ?? '-'),
-                          ('District', _txt(b['district']) ?? _txt(b['city']) ?? '-'),
-                          ('Area', _beatAreas(b) ?? '-'),
-                          ('Outlets', '${b['outlet_count'] ?? b['customer_count'] ?? _beatOutlets(b).length}'),
-                          ('One-time / Recurring', _beatRecurrence(b)),
-                          ('Repeat', _beatRepeat(b)),
-                        ],
-                        outlets: [
-                          for (final o in _beatOutlets(b)) (_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '')
-                        ],
-                        onDecide: (approve) => _decide('beat', b['id'] as int, approve,
-                            path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': approve}),
-                        // A request to delete has nothing to edit.
-                        onEdit: b['delete_requested'] == true
-                            ? null
-                            : () async {
-                                final creator = (b['added_by'] as Map?);
-                                final saved = await Navigator.of(context).push<Object>(MaterialPageRoute(
-                                    builder: (_) => CreateBeatScreen(
-                                        existing: b,
-                                        existingOutlets: _beatOutlets(b),
-                                        member: creator?['id']?.toString(),
-                                        memberName: creator?['name'] as String?,
-                                        reviewing: true)));
-                                if (saved == null) return false;
-                                await _load();
-                                return true;
-                              },
-                      ))),
+              onTap: () => Navigator.of(context).push(_beatPage(b)),
             ),
         ];
       case 'contacts':
