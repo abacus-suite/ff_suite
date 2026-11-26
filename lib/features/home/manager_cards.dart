@@ -186,7 +186,12 @@ class OverdueCard extends StatelessWidget {
     final o = block;
     if (o == null) return const SizedBox.shrink();
     final items = ((o['items'] as List?) ?? []).cast<Map<String, dynamic>>();
-    Widget part(String label, num? v, Color c, IconData icon) => Expanded(
+    // A figure opens its own list only; the rest of the card opens both.
+    void open(String? kind) => Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => OverdueScreen(items: items, currency: currency, only: kind)));
+    Widget part(String label, num? v, Color c, IconData icon, String kind) => Expanded(
+          child: GestureDetector(
+          onTap: () => open(kind),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 3),
             padding: const EdgeInsets.all(10),
@@ -197,11 +202,11 @@ class OverdueCard extends StatelessWidget {
               FittedBox(child: Text(fmtMoney(v ?? 0, currency), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF0F172A)))),
               Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF334155))),
             ]),
-          ),
+          )),
         );
     return InkWell(
       borderRadius: BorderRadius.circular(22),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OverdueScreen(items: items, currency: currency))),
+      onTap: () => open(null),
       child: _shell(
         'Overdue',
         Icons.receipt_long_rounded,
@@ -215,8 +220,8 @@ class OverdueCard extends StatelessWidget {
           ]),
           const SizedBox(height: 10),
           Row(children: [
-            part('Outlet overdue', o['outlet'] as num?, AppColors.primary, Icons.storefront_rounded),
-            part('Distributor overdue', o['distributor'] as num?, AppColors.warning, Icons.local_shipping_rounded),
+            part('Outlet overdue', o['outlet'] as num?, AppColors.primary, Icons.storefront_rounded, 'outlet'),
+            part('Distributor overdue', o['distributor'] as num?, AppColors.warning, Icons.local_shipping_rounded, 'distributor'),
           ]),
         ]),
       ),
