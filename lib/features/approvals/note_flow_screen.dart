@@ -255,22 +255,24 @@ class _NoteFlowDetailScreenState extends State<NoteFlowDetailScreen> {
 
   Widget _pdfButtons(String? endpoint, String name) {
     if (endpoint == null) return const SizedBox.shrink();
-    return Wrap(spacing: 8, runSpacing: 8, children: [
-      OutlinedButton.icon(
-        onPressed: () => openPdfPreview(context, title: name, endpoint: endpoint, filename: '$name.pdf'),
-        icon: const Icon(Icons.picture_as_pdf_rounded),
-        label: const Text('View PDF'),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => downloadAndSavePdf(context, endpoint: endpoint, filename: '$name.pdf'),
-        icon: const Icon(Icons.download_rounded),
-        label: const Text('Download'),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => _share(endpoint, name),
-        icon: const Icon(Icons.share_rounded),
-        label: const Text('Share'),
-      ),
+    // The three actions side by side, sharing the width.
+    Widget action(IconData icon, String label, VoidCallback onTap) => Expanded(
+          child: OutlinedButton(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 18), const SizedBox(width: 5), Text(label)]),
+            ),
+          ),
+        );
+    return Row(children: [
+      action(Icons.picture_as_pdf_rounded, 'View PDF',
+          () => openPdfPreview(context, title: name, endpoint: endpoint, filename: '$name.pdf')),
+      const SizedBox(width: 6),
+      action(Icons.download_rounded, 'Download', () => downloadAndSavePdf(context, endpoint: endpoint, filename: '$name.pdf')),
+      const SizedBox(width: 6),
+      action(Icons.share_rounded, 'Share', () => _share(endpoint, name)),
     ]);
   }
 
@@ -318,7 +320,7 @@ class _NoteFlowDetailScreenState extends State<NoteFlowDetailScreen> {
               style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 32 + MediaQuery.of(context).padding.bottom), children: [
         _card(
           'Details',
           Column(children: [
@@ -394,7 +396,11 @@ class _NoteFlowDetailScreenState extends State<NoteFlowDetailScreen> {
                   await widget.onReviewed();
                   if (mounted) setState(() {});
                 },
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          // Green once reviewed (it stays green although it can no longer be tapped).
+          style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              disabledBackgroundColor: AppColors.success,
+              disabledForegroundColor: Colors.white),
           icon: Icon(reviewed ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded),
           label: Text(reviewed ? 'Reviewed by you' : 'Mark as reviewed'),
         ),

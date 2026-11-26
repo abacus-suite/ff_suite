@@ -1107,7 +1107,11 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
                   height: 52,
                   child: FilledButton.icon(
                     onPressed: _busy || widget.reviewed ? null : () => _go(true),
-                    style: FilledButton.styleFrom(backgroundColor: c, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: c,
+                        disabledBackgroundColor: AppColors.success,
+                        disabledForegroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
                     icon: Icon(widget.reviewed ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded),
                     label: Text(widget.reviewed ? 'Reviewed by you' : 'Mark as reviewed', style: const TextStyle(fontWeight: FontWeight.w800)),
                   ),
