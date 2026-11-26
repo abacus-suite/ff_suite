@@ -48,6 +48,7 @@ def work_alerts(env, employee, team, today):
     yesterday's check-out, and whose expenses are not sent. Each alert lists the people (names) involved."""
     rows = lambda model, domain: env[model].sudo().search(domain) if model in env else env['res.partner'].browse()  # noqa: E731
     ids = team.ids
+    phones = {p.name: latest_phone(p) for p in team}
     alerts = []
     if not ids:
         return alerts
@@ -55,7 +56,9 @@ def work_alerts(env, employee, team, today):
     def alert(key, title, people):
         people = sorted(set(people))
         if people:
-            alerts.append({'key': key, 'title': title, 'names': people[:8], 'people': people[:8], 'count': len(people)})
+            # ``contacts`` carries each person's number for the call button.
+            alerts.append({'key': key, 'title': title, 'names': people, 'people': people, 'count': len(people),
+                           'contacts': [{'name': n, 'phone': phones.get(n)} for n in people]})
 
     start, end = employee._ff_day_bounds(today)
     present = {a.employee_id.id for a in rows('hr.attendance', [('employee_id', 'in', ids), ('check_in', '>=', start),

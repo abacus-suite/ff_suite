@@ -148,7 +148,9 @@ class FieldForceTeamHomeApi(http.Controller):
         pending = tasks.filtered(lambda t: t.state in ('todo', 'in_progress'))
         done = tasks.filtered(lambda t: t.state == 'done')
         late_tasks = pending.filtered('is_overdue') if 'is_overdue' in tasks._fields else pending.browse()
-        shown = (late_tasks | pending)[:5]
+        # Pending is what is still in time: a late task is counted under Overdue only.
+        pending -= late_tasks
+        shown = late_tasks[:5] | pending[:5]
         task_block = {
             'pending': len(pending), 'done': len(done), 'overdue': len(late_tasks),
             'latest': [{'id': t.id, 'name': t.name, 'to': t.employee_id.name,
