@@ -323,6 +323,17 @@ class HrLeave(models.Model):
                 'name': 'medical_certificate.jpg', 'datas': certificate, 'res_model': 'hr.leave',
                 'res_id': leave.id, 'mimetype': 'image/jpeg'})
             leave = leave.with_context(ff_certificate_coming=False)
+        # Days nobody works (week offs, public holidays) cannot be asked for: Odoo counts them as nothing, and
+        # then refuses to approve such a request. Raising here saves nothing.
+        hours = leave.number_of_hours if 'number_of_hours' in leave._fields else 0.0
+        if not leave.number_of_days and not hours:
+            if date_from == date_to:
+                raise UserError(self.env._(
+                    '%s is not a working day for you (week off or holiday). Choose a working day.',
+                    date_from.strftime('%d %b %Y')))
+            raise UserError(self.env._(
+                'There is no working day between %(from_date)s and %(to_date)s (week offs or holidays). Choose other days.',
+                from_date=date_from.strftime('%d %b %Y'), to_date=date_to.strftime('%d %b %Y')))
         manager = employee._ff_approvers_for('leave') or (getattr(employee, 'leave_manager_id', False) and employee.leave_manager_id.sudo().employee_id)
         # A request Odoo approved at once (a type that needs no approval) asks nobody.
         if leave.state == 'confirm' and manager and 'ff.notification' in self.env:
