@@ -431,7 +431,10 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
 
   /// "26 Nov 2026, 5:09 pm", in the phone's time.
   static String _askedOn(dynamic iso) {
-    final at = parseServerTime(iso);
+    // A time sent without a zone is the server's UTC.
+    var text = iso;
+    if (text is String && !RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(text)) text = '${text.replaceFirst(' ', 'T')}Z';
+    final at = parseServerTime(text);
     if (at == null) return '-';
     final hour = at.hour % 12 == 0 ? 12 : at.hour % 12;
     return '${at.day} ${monthNames[at.month - 1].substring(0, 3)} ${at.year}, '
@@ -700,7 +703,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           for (final l in rows)
             _card(
               kind: 'leave',
-              detail: _Detail(title: '${(l['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: null, facts: [('Type', '${(l['type'] as Map?)?['name'] ?? '-'}'), ('Days', fmtQty(l['days'] as num? ?? 0)), ('From', '${l['from']}'), ('To', '${l['to']}'), ('Half day', l['half_day'] == true ? 'Yes (${l['half_day_period'] ?? ''})' : 'No'), ('Asked on', fmtTime(l['requested_on']))], lineHead: const [], lines: const [], note: asText(l['reason']), steps: _leaveSteps(l)),
+              detail: _Detail(title: '${(l['employee'] as Map?)?['name'] ?? ''}', status: 'Waiting for you', amount: null, facts: [('Type', '${(l['type'] as Map?)?['name'] ?? '-'}'), ('Days', fmtQty(l['days'] as num? ?? 0)), ('From', '${l['from']}'), ('To', '${l['to']}'), ('Half day', l['half_day'] == true ? 'Yes (${l['half_day_period'] ?? ''})' : 'No'), ('Asked on', _askedOn(l['requested_on']))], lineHead: const [], lines: const [], note: asText(l['reason']), steps: _leaveSteps(l)),
               id: l['id'] as int,
               icon: Icons.beach_access_rounded,
               color: color,
@@ -709,7 +712,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                 '${(l['type'] as Map?)?['name'] ?? ''} · ${fmtQty(l['days'] as num? ?? 0)} days',
                 '${l['from']}${l['to'] != l['from'] ? ' to ${l['to']}' : ''}',
                 if (asText(l['reason']) != null) '${l['reason']}',
-                if (asText(l['requested_on']) != null) 'Asked on ${fmtTime(l['requested_on'])}',
+                if (asText(l['requested_on']) != null) 'Asked on ${_askedOn(l['requested_on'])}',
                 'Approval order: you first, then HR',
               ],
             ),
