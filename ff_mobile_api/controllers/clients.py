@@ -190,6 +190,9 @@ def _client_domain(employee, member=None):
         member = 'team'
     if member == 'me':
         people = employee
+    elif member == 'myteam':
+        # The team without the manager.
+        people = employee._ff_subordinates()
     elif member != 'team':
         team = employee._ff_subordinates()
         try:
