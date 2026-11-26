@@ -615,6 +615,9 @@ class ResPartner(models.Model):
             'status_label': 'New Lead - waiting for acceptance' if p.ff_onboard_pending else (p.ff_status or None),
             'category': p.ff_onboard_category_id.name or p.ff_category_id.name or None,
             'category_type': p.ff_onboard_category_id.category_type or p.ff_category_type or None,
+            # The line of business (Café, Restaurant…), with the description given for "Others".
+            'business_category': ' - '.join(x for x in (p.ff_outlet_category_id.name, p.ff_outlet_category_note) if x)
+            or None,
             'gstin': p.vat or None,
             'region': names(p.ff_team_ids) if 'ff_team_ids' in p._fields else None,
             'district': p.ff_district_id.name or None,
