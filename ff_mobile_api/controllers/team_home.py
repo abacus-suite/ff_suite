@@ -115,32 +115,8 @@ class FieldForceTeamHomeApi(http.Controller):
         }
 
         # ---- overdue money, split into outlets and distributors
-        overdue = {'total': 0.0, 'outlet': 0.0, 'distributor': 0.0, 'items': []}
-        if 'account.move' in env:
-            partners = env['res.partner'].sudo().search(client_domain(employee))
-            families = partners.mapped('commercial_partner_id')
-            if families:
-                moves = env['account.move'].sudo().search([
-                    ('move_type', '=', 'out_invoice'), ('state', '=', 'posted'),
-                    ('payment_state', 'in', ('not_paid', 'partial')), ('invoice_date_due', '<', today),
-                    ('partner_id', 'child_of', families.ids), ('company_id', '=', employee.company_id.id)])
-                by_customer = {}
-                for move in moves:
-                    customer = move.partner_id.commercial_partner_id
-                    kind = 'distributor' if getattr(customer, 'ff_category_type', '') == 'distributor' else 'outlet'
-                    amount = move.amount_residual
-                    overdue[kind] += amount
-                    overdue['total'] += amount
-                    row = by_customer.setdefault(customer.id, {
-                        'customer': ref(customer), 'kind': kind, 'amount': 0.0, 'invoices': 0, 'days': 0,
-                        'employee': move.invoice_user_id.name or None})
-                    row['amount'] += amount
-                    row['invoices'] += 1
-                    row['days'] = max(row['days'], (today - move.invoice_date_due).days)
-                overdue['items'] = sorted(by_customer.values(), key=lambda r: -r['amount'])[:100]
-        overdue = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in overdue.items()}
-        for item in overdue['items']:
-            item['amount'] = round(item['amount'], 2)
+        from .receivables import overdue_block
+        overdue = overdue_block(employee)
 
         # ---- tasks I gave
         tasks = rows('ff.task', ['|', ('assigned_by_employee_id', '=', employee.id),

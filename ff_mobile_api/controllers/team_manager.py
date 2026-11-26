@@ -537,7 +537,8 @@ class FieldForceTeamManagerApi(http.Controller):
                 'team_count': len(below),
             }
 
-        overdue = _overdue(env, employee, today)
+        from .receivables import overdue_block
+        overdue = overdue_block(employee)
         return ok({
             'from': low.isoformat(), 'to': high.isoformat(),
             'currency': employee.company_id.currency_id.name,

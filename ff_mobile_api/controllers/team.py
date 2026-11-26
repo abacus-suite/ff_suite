@@ -161,8 +161,8 @@ class FieldForceTeamApi(http.Controller):
 
         data = node(top, bool(expand))
         # The money overdue from the customers this person can see (the head card of the screen).
-        from .team_manager import _overdue
-        data['team_overdue'] = _overdue(env, top, today)['total']
+        from .receivables import overdue_block
+        data['team_overdue'] = overdue_block(top)['total']
         if not expand:
             data['children'] = [node(child, False) for child in sorted(children_of.get(top.id, []),
                                                                          key=lambda c: c.name or '')]

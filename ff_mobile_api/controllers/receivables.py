@@ -452,6 +452,91 @@ def _invoice_html(move):
     return html_doc
 
 
+def open_items(employee, partner_id=None, q=None, kind=None):
+    """Every open item as one list - the posted invoices, and the invoices outlets owe through the demand flow - for
+    the customers this person can see and what they or their team raised. Returns ``(items, reach)``.
+
+    The receivables lists and the overdue cards both read this, so their figures agree."""
+    env = request.env
+    company = employee.company_id
+    if partner_id:
+        partners = visible_client(employee, to_int(partner_id))
+    else:
+        domain = client_domain(employee)
+        if q:
+            domain = domain + ['|', ('name', 'ilike', q), ('ff_client_code', 'ilike', q)]
+        partners = env['res.partner'].sudo().search(domain)
+    families = partners.mapped('commercial_partner_id')
+    move_domain = [
+        ('move_type', 'in', ('out_invoice', 'out_refund')),
+        ('state', '=', 'posted'), ('payment_state', 'in', ('not_paid', 'partial')),
+        ('company_id', '=', company.id),
+    ]
+    # Whose money to chase: the customers this person can see, and anything
+    # billed on an order they raised. The second matters on the demand flow,
+    # where the invoice goes to a distributor the outlet's rep may not have
+    # on their own list at all - but it is still their order to collect.
+    mine = (employee | employee._ff_subordinates()).ids
+    reach = [[('partner_id', 'child_of', families.ids)]] if families else []
+    Order = env.get('sale.order')
+    if not partner_id and Order is not None and 'ff_employee_id' in Order._fields:
+        reach.append([('invoice_line_ids.sale_line_ids.order_id.ff_employee_id', 'in', mine)])
+    items = []
+    if reach:
+        move_domain += ['|'] * (len(reach) - 1) + [term for branch in reach for term in branch]
+        # Outlets or distributors only, when one of the two buttons is chosen.
+        if kind in ('outlet', 'distributor'):
+            # Distributors are their own tab; everything else that is billed is an outlet.
+            move_domain.append(('partner_id.commercial_partner_id.ff_category_type',
+                                '=' if kind == 'distributor' else '!=', 'distributor'))
+        for move in env['account.move'].sudo().search(move_domain, limit=5000):
+            items.append({
+                'id': move.id, 'source': 'move', 'number': move.name,
+                'who': move.partner_id.commercial_partner_id, 'date': move.invoice_date,
+                'due': _due(move), 'amount': move.amount_total_signed, 'residual': move.amount_residual_signed,
+                'refund': move.move_type == 'out_refund', 'salesperson': _sales_employee(move)})
+    if 'ff.outlet.invoice' in env and kind in (None, '', 'outlet'):
+        outlet_domain = [('state', 'in', ('open', 'partial')), ('company_id', '=', company.id)]
+        if partner_id:
+            outlet_domain.append(('partner_id', 'child_of', families.ids))
+        else:
+            outlet_domain += ['|', ('partner_id', 'child_of', families.ids), ('employee_id', 'in', mine)]
+        for invoice in env['ff.outlet.invoice'].sudo().search(outlet_domain, limit=5000):
+            items.append({
+                'id': invoice.id, 'source': 'outlet', 'number': invoice.name,
+                'who': invoice.partner_id.commercial_partner_id, 'date': invoice.date,
+                'due': invoice.due_date, 'amount': invoice.amount_total, 'residual': invoice.amount_pending,
+                'refund': False, 'salesperson': invoice.employee_id.name or None})
+    return items, reach
+
+
+def overdue_block(employee):
+    """The overdue cards: ``{total, outlet, distributor, items}``, from the same invoices as the overdue lists."""
+    out = {'total': 0.0, 'outlet': 0.0, 'distributor': 0.0, 'items': []}
+    if 'account.move' not in request.env:
+        return out
+    today = employee._ff_today()
+    by_customer = {}
+    for item in open_items(employee)[0]:
+        if not item['due'] or item['due'] >= today:
+            continue
+        who, amount = item['who'], item['residual']
+        kind = 'distributor' if item['source'] == 'move' and getattr(who, 'ff_category_type', '') == 'distributor' \
+            else 'outlet'
+        out[kind] += amount
+        out['total'] += amount
+        row = by_customer.setdefault((who.id, kind), {
+            'customer': ref(who), 'kind': kind, 'amount': 0.0, 'invoices': 0, 'days': 0,
+            'employee': item['salesperson']})
+        row['amount'] += amount
+        row['invoices'] += 1
+        row['days'] = max(row['days'], (today - item['due']).days)
+    out['items'] = sorted(by_customer.values(), key=lambda r: -r['amount'])[:100]
+    for row in out['items']:
+        row['amount'] = round(row['amount'], 2)
+    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
+
+
 class FieldForceReceivablesApi(http.Controller):
 
     @api_route('/api/v1/receivables', methods=('GET',))
@@ -461,55 +546,7 @@ class FieldForceReceivablesApi(http.Controller):
         env = request.env
         today = employee._ff_today()
         company = employee.company_id
-        if partner_id:
-            partners = visible_client(employee, to_int(partner_id))
-        else:
-            domain = client_domain(employee)
-            if q:
-                domain = domain + ['|', ('name', 'ilike', q), ('ff_client_code', 'ilike', q)]
-            partners = env['res.partner'].sudo().search(domain)
-        families = partners.mapped('commercial_partner_id')
-        move_domain = [
-            ('move_type', 'in', ('out_invoice', 'out_refund')),
-            ('state', '=', 'posted'), ('payment_state', 'in', ('not_paid', 'partial')),
-            ('company_id', '=', company.id),
-        ]
-        # Whose money to chase: the customers this person can see, and anything
-        # billed on an order they raised. The second matters on the demand flow,
-        # where the invoice goes to a distributor the outlet's rep may not have
-        # on their own list at all - but it is still their order to collect.
-        mine = (employee | employee._ff_subordinates()).ids
-        reach = [[('partner_id', 'child_of', families.ids)]] if families else []
-        Order = env.get('sale.order')
-        if not partner_id and Order is not None and 'ff_employee_id' in Order._fields:
-            reach.append([('invoice_line_ids.sale_line_ids.order_id.ff_employee_id', 'in', mine)])
-        # Every open item as one list: the posted invoices, and the invoices the outlets owe through the demand flow.
-        items = []
-        if reach:
-            move_domain += ['|'] * (len(reach) - 1) + [term for branch in reach for term in branch]
-            # Outlets or distributors only, when one of the two buttons is chosen.
-            if kind in ('outlet', 'distributor'):
-                # Distributors are their own tab; everything else that is billed is an outlet.
-                move_domain.append(('partner_id.commercial_partner_id.ff_category_type',
-                                    '=' if kind == 'distributor' else '!=', 'distributor'))
-            for move in env['account.move'].sudo().search(move_domain, limit=5000):
-                items.append({
-                    'id': move.id, 'source': 'move', 'number': move.name,
-                    'who': move.partner_id.commercial_partner_id, 'date': move.invoice_date,
-                    'due': _due(move), 'amount': move.amount_total_signed, 'residual': move.amount_residual_signed,
-                    'refund': move.move_type == 'out_refund', 'salesperson': _sales_employee(move)})
-        if 'ff.outlet.invoice' in env and kind in (None, '', 'outlet'):
-            outlet_domain = [('state', 'in', ('open', 'partial')), ('company_id', '=', company.id)]
-            if partner_id:
-                outlet_domain.append(('partner_id', 'child_of', families.ids))
-            else:
-                outlet_domain += ['|', ('partner_id', 'child_of', families.ids), ('employee_id', 'in', mine)]
-            for invoice in env['ff.outlet.invoice'].sudo().search(outlet_domain, limit=5000):
-                items.append({
-                    'id': invoice.id, 'source': 'outlet', 'number': invoice.name,
-                    'who': invoice.partner_id.commercial_partner_id, 'date': invoice.date,
-                    'due': invoice.due_date, 'amount': invoice.amount_total, 'residual': invoice.amount_pending,
-                    'refund': False, 'salesperson': invoice.employee_id.name or None})
+        items, reach = open_items(employee, partner_id=partner_id, q=q, kind=kind)
         # The due date is each invoice's own, so overdue and due-soon are filtered here, not in the query.
         if filter == 'overdue':
             items = [i for i in items if i['due'] and i['due'] < today]
