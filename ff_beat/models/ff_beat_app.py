@@ -277,7 +277,11 @@ class FfBeatApp(models.Model):
         beat = beat.sudo()
         if beat.ff_approval_state == 'rejected':
             raise UserError(self.env._('%s was rejected; it cannot be changed.', beat.display_name))
-        if beat.ff_created_by_employee_id != employee:
+        creator = beat.ff_created_by_employee_id
+        # Whoever is to approve a waiting beat may correct it first; it stays waiting for their Approve.
+        reviewer = bool(beat.ff_approval_state == 'pending' and creator and creator != employee
+                        and employee._ff_is_manager_of(creator, 'beat'))
+        if creator != employee and not reviewer:
             raise AccessError(self.env._('Only the person who drew %s can change it.', beat.display_name))
         if beat.ff_delete_requested:
             raise UserError(self.env._('%s is waiting to be deleted; it cannot be changed.', beat.display_name))
