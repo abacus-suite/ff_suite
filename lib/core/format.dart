@@ -26,6 +26,11 @@ String fmtLate(num minutes) {
   ].join(' ');
 }
 
+/// The heading of a manager's alert, in the client's wording (an older server still sends the earlier words).
+String alertTitle(Map alert) =>
+    const {'not_punched_in': 'Not punched in yet', 'beat_not_selected': 'Beat plan not selected'}['${alert['key']}'] ??
+    '${alert['title']}';
+
 String fmtHours(num? hours) {
   final minutes = ((hours ?? 0) * 60).round();
   return '${minutes ~/ 60}h ${_two(minutes % 60)}m';

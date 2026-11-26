@@ -662,7 +662,7 @@ class _ManagerHomeState extends State<ManagerHome> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${a['title']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                Text(alertTitle(a), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                 const SizedBox(height: 2),
                 Text(((a['names'] as List?) ?? []).join(', '),
                     maxLines: 1, overflow: TextOverflow.ellipsis,

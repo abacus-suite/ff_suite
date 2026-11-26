@@ -447,7 +447,7 @@ class WorkAlertsCard extends StatelessWidget {
                     if (key != 'expenses_not_sent' && people.isNotEmpty) {
                       // Every people alert opens the people concerned, with a call button.
                       Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => AlertPeopleScreen(title: '${a['title']}', people: people, members: [
+                          builder: (_) => AlertPeopleScreen(title: alertTitle(a), people: people, members: [
                                 // The numbers sent with the alert come first; the dashboard's team fills the rest.
                                 ...((a['contacts'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()),
                                 ...members,
@@ -477,7 +477,7 @@ class WorkAlertsCard extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${a['title']}',
+                          Text(alertTitle(a),
                               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                           const SizedBox(height: 2),
                           Text(people.isEmpty ? 'No members' : people.map((p) => p is Map ? '${p['name']}' : '$p').join(', '),
