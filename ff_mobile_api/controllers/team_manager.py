@@ -176,6 +176,8 @@ def _report_data(env, employee, person, low, high):
             outlet_rows.append({
                 'id': partner.id, 'name': partner.name, 'onboarded_date': to_iso(partner.ff_onboarded_date),
                 'category': partner.ff_category_id.name or None,
+                'business_category': partner.ff_outlet_category_id.name
+                if 'ff_outlet_category_id' in partner._fields and partner.ff_outlet_category_id else None,
                 'mrp_category': partner.ff_mrp_id.name if 'ff_mrp_id' in partner._fields and partner.ff_mrp_id else None})
     if 'ff.demand' in env:
         for demand in env['ff.demand'].sudo().search([
@@ -238,6 +240,51 @@ def _beat_territory(beat, planned_lines):
     return None
 
 
+_OUTLET_HEADS = ['Outlet', 'Onboarded', 'Type', 'Business category', 'MRP']
+
+
+def _outlet_table(rows):
+    return [[r['name'], (r.get('onboarded_date') or '')[:10], r.get('category') or '', r.get('business_category') or '',
+             r.get('mrp_category') or ''] for r in rows]
+
+
+def _outlets_html(data):
+    """The onboarded outlets alone, with their number."""
+    from html import escape
+    rows = _outlet_table(data['details']['outlets'])
+    border = 'border:1px solid #999;padding:4px 6px'
+    head = ''.join('<th style="%s;background:#1A56DB;color:#fff">%s</th>' % (border, h) for h in _OUTLET_HEADS)
+    body_rows = ''.join('<tr>%s</tr>' % ''.join('<td style="%s">%s</td>' % (border, escape(str(v))) for v in row)
+                        for row in rows)
+    return ('<html><head><meta charset="utf-8"/></head><body style="font-family:Arial;font-size:11px">'
+            '<h2>Onboarded outlets - %s</h2><div>%s to %s</div><p><b>Outlet count: %s</b></p>'
+            '<table style="border-collapse:collapse;width:100%%"><tr>%s</tr>%s</table></body></html>') % (
+        escape(data['employee']['name']), data['from'], data['to'], len(rows), head, body_rows)
+
+
+def _outlets_xlsx(data):
+    import xlsxwriter
+    stream = io.BytesIO()
+    book = xlsxwriter.Workbook(stream, {'in_memory': True})
+    head = book.add_format({'bold': True, 'bg_color': '#1A56DB', 'font_color': 'white', 'border': 1})
+    cell = book.add_format({'border': 1})
+    title = book.add_format({'bold': True, 'font_size': 14})
+    rows = _outlet_table(data['details']['outlets'])
+    sheet = book.add_worksheet('Onboarded outlets')
+    sheet.write(0, 0, 'Onboarded outlets - %s' % data['employee']['name'], title)
+    sheet.write(1, 0, '%s to %s' % (data['from'], data['to']))
+    sheet.write(2, 0, 'Outlet count: %s' % len(rows))
+    for column, name in enumerate(_OUTLET_HEADS):
+        sheet.write(4, column, name, head)
+    for number, row in enumerate(rows, start=5):
+        for column, value in enumerate(row):
+            sheet.write(number, column, value, cell)
+    sheet.set_column(0, 0, 34)
+    sheet.set_column(1, len(_OUTLET_HEADS) - 1, 20)
+    book.close()
+    return stream.getvalue()
+
+
 def _report_html(data):
     """The Employee report as a page for the PDF: the figures, then one table per list."""
     from html import escape
@@ -269,8 +316,7 @@ def _report_html(data):
         table('Tasks', ['Task', 'Category', 'Customer', 'Due', 'Status', 'Finished'],
               [[t['name'], t.get('category'), t.get('customer'), t['due'], t['state'], t.get('done_at')] for t in det['tasks']]),
         table('Bottles sold', ['Flavour', 'Bottles'], [[r['product'], r['qty']] for r in det['bottles']]),
-        table('Onboarded outlets', ['Outlet', 'Onboarded', 'Category'],
-              [[r['name'], r.get('onboarded_date'), r.get('category')] for r in det['outlets']]),
+        table('Onboarded outlets', _OUTLET_HEADS, _outlet_table(det['outlets'])),
         table('POs to distributor', ['PO', 'Distributor', 'Bottles', 'Amount', 'Status'],
               [[r['name'], r.get('distributor'), r['qty'], r['amount'], r.get('status')] for r in det['pos']]),
         table('New leads', ['Lead', 'Category', 'Area', 'Status'],
@@ -454,6 +500,7 @@ class FieldForceTeamManagerApi(http.Controller):
         person = _member(employee, data.get('member')) if data.get('member') else employee
         token = _sign({'e': employee.id, 'tm': person.id, 's': low.isoformat(), 'n': high.isoformat(),
                        'f': 'pdf' if str(data.get('format')).lower() == 'pdf' else 'excel',
+                       'sec': 'outlets' if data.get('section') == 'outlets' else None,
                        'x': int(clock.time()) + LINK_SECONDS})
         return ok({'path': '/api/v1/team/employee-report/download?t=%s' % token, 'expires_in': LINK_SECONDS})
 
@@ -472,15 +519,19 @@ class FieldForceTeamManagerApi(http.Controller):
             return request.not_found()
         data = _report_data(env, viewer, person, fields.Date.to_date(payload['s']), fields.Date.to_date(payload['n']))
         base = 'Employee_report_%s_%s' % (person.name.replace(' ', '_'), payload['s'])
+        outlets_only = payload.get('sec') == 'outlets'
+        if outlets_only:
+            base = 'Onboarded_outlets_%s_%s' % (person.name.replace(' ', '_'), payload['s'])
         if payload.get('f') == 'pdf':
             try:
-                content = env['ir.actions.report'].sudo()._run_wkhtmltopdf([_report_html(data)])
+                page = _outlets_html(data) if outlets_only else _report_html(data)
+                content = env['ir.actions.report'].sudo()._run_wkhtmltopdf([page])
             except Exception as error:  # noqa: BLE001 - the server may have no PDF engine
                 return request.make_response('A PDF cannot be made on this server (%s).' % error, status=400,
                                              headers=[('Content-Type', 'text/plain; charset=utf-8')])
             mime, filename = 'application/pdf', base + '.pdf'
         else:
-            content = _report_xlsx(data)
+            content = _outlets_xlsx(data) if outlets_only else _report_xlsx(data)
             mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             filename = base + '.xlsx'
         return request.make_response(content, headers=[
