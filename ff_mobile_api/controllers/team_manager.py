@@ -97,7 +97,16 @@ def _report_data(env, employee, person, low, high):
                                   ('day_id.date', '<=', high), ('selected', '=', True)]) if lines is not None \
         else env['res.partner']
     beats = planned_lines.mapped('day_id.beat_id') if planned_lines else env['ff.beat']
-    territories = beats.mapped('territory_id') if beats and 'territory_id' in beats._fields else []
+    # The app's Territory is the District / Territory: of the beats worked, else of the outlets planned, else the
+    # ones the person is mapped to (so it is not blank on a day whose beat names none).
+    territories = beats.mapped('district_id') if beats and 'district_id' in beats._fields else env['res.partner'].browse()
+    if not territories and planned_lines:
+        partners = planned_lines.mapped('partner_id')
+        if 'ff_district_id' in partners._fields:
+            territories = partners.mapped('ff_district_id')
+    if not territories and 'ff_district_ids' in person._fields:
+        mine = person.sudo()
+        territories = mine.ff_district_ids or mine.ff_secondary_district_ids
     visits_done = len(planned_lines.filtered(lambda l: l.visit_id)) if planned_lines else 0
     visit_rows = []
     for line in planned_lines.sorted(lambda l: (l.day_id.date, l.id)):
