@@ -8,7 +8,11 @@ import 'beat_areas.dart';
 
 /// Screen to create a new Beat matching client design specifications.
 class CreateBeatScreen extends StatefulWidget {
-  const CreateBeatScreen({super.key, this.member, this.memberName, this.existing, this.existingOutlets});
+  const CreateBeatScreen(
+      {super.key, this.member, this.memberName, this.existing, this.existingOutlets, this.reviewing = false});
+
+  /// The manager correcting a beat that waits for their approval: it stays waiting after saving.
+  final bool reviewing;
 
   /// A beat being edited: the form opens with its values, and saving sends it for approval again.
   final Map<String, dynamic>? existing;
@@ -289,7 +293,9 @@ class _CreateBeatScreenState extends State<CreateBeatScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Save this beat?'),
-        content: Text(widget.existing != null
+        content: Text(widget.reviewing
+            ? 'Do you want to save the changes? The beat still waits for your approval.'
+            : widget.existing != null
             ? 'Do you want to save the changes? The beat goes to your manager for approval again.'
             : 'Do you want to save this beat? It goes to your manager for approval.'),
         actions: [
@@ -319,7 +325,7 @@ class _CreateBeatScreenState extends State<CreateBeatScreen> {
       }) as Map<String, dynamic>;
       if (!mounted) return;
       if (existing != null) {
-        showSnack(context, 'Sent to your manager for approval');
+        showSnack(context, widget.reviewing ? 'Changes saved. Approve the beat when ready.' : 'Sent to your manager for approval');
         Navigator.of(context).pop(true);
       } else {
         Navigator.of(context).pop(beat);

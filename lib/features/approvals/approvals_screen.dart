@@ -9,6 +9,7 @@ import '../attendance/overtime_screen.dart' show decideOvertime, overtimeCard;
 import '../attendance/regularisation_screen.dart' show reasons;
 import '../../widgets/documents.dart';
 import '../../widgets/skeleton.dart';
+import '../beat/create_beat_screen.dart';
 import 'beat_review.dart';
 import 'note_flow_screen.dart';
 import 'onboard_review.dart';
@@ -646,6 +647,22 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                         ],
                         onDecide: (approve) => _decide('beat', b['id'] as int, approve,
                             path: '/api/v1/beats/${b['id']}/decide', payload: {'approve': approve}),
+                        // A request to delete has nothing to edit.
+                        onEdit: b['delete_requested'] == true
+                            ? null
+                            : () async {
+                                final creator = (b['added_by'] as Map?);
+                                final saved = await Navigator.of(context).push<Object>(MaterialPageRoute(
+                                    builder: (_) => CreateBeatScreen(
+                                        existing: b,
+                                        existingOutlets: _beatOutlets(b),
+                                        member: creator?['id']?.toString(),
+                                        memberName: creator?['name'] as String?,
+                                        reviewing: true)));
+                                if (saved == null) return false;
+                                await _load();
+                                return true;
+                              },
                       ))),
             ),
         ];

@@ -57,7 +57,11 @@ class BeatDetailScreen extends StatefulWidget {
       required this.subtitle,
       required this.facts,
       required this.outlets,
-      required this.onDecide});
+      required this.onDecide,
+      this.onEdit});
+
+  /// Opens the beat's form to correct it; true when it was saved.
+  final Future<bool> Function()? onEdit;
 
   final String title;
   final String subtitle;
@@ -95,6 +99,19 @@ class _BeatDetailScreenState extends State<BeatDetailScreen> {
               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           Text(widget.subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
+        actions: [
+          if (widget.onEdit != null)
+            TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      // Saved changes are read again from the list this page was opened from.
+                      if (await widget.onEdit!() && context.mounted) Navigator.of(context).pop();
+                    },
+              icon: const Icon(Icons.edit_rounded, size: 18),
+              label: const Text('Edit', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+        ],
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
         Container(
