@@ -824,13 +824,14 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          PopupMenuButton<String?>(
+          PopupMenuButton<String>(
             tooltip: 'Area',
-            initialValue: _area,
-            onSelected: (v) => setState(() => _area = v),
+            initialValue: _area ?? '',
+            // '' is All areas: a menu item with no value counts as closing the menu and would change nothing.
+            onSelected: (v) => setState(() => _area = v.isEmpty ? null : v),
             itemBuilder: (_) => [
-              const PopupMenuItem<String?>(value: null, child: Text('All areas')),
-              for (final a in areas) PopupMenuItem<String?>(value: a, child: Text(a)),
+              const PopupMenuItem<String>(value: '', child: Text('All areas')),
+              for (final a in areas) PopupMenuItem<String>(value: a, child: Text(a)),
             ],
             child: Chip(avatar: const Icon(Icons.filter_list_rounded, size: 18), label: Text(_area ?? 'Area')),
           ),
