@@ -290,7 +290,7 @@ class _AssignedTasksCardState extends State<AssignedTasksCard> {
         );
     Color colour(Map<String, dynamic> t) => _isOverdue(t) ? AppColors.danger : _isDone(t) ? AppColors.success : AppColors.warning;
     String status(Map<String, dynamic> t) => _isOverdue(t) ? 'Overdue' : _isDone(t) ? 'Done' : 'Pending';
-    void openTasks() => openList('pending');
+    void openTasks() => openList('all');
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -529,7 +529,7 @@ String _assignee(Map<String, dynamic> t) => '${t['employee'] is Map ? (t['employ
 class AssignedTasksScreen extends StatefulWidget {
   const AssignedTasksScreen({super.key, required this.initial});
 
-  /// pending | done | overdue
+  /// all | pending | done | overdue
   final String initial;
 
   @override
@@ -542,7 +542,7 @@ class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
   List<Map<String, dynamic>>? _tasks;
   String? _error;
 
-  static const _labels = {'pending': 'Pending', 'done': 'Done', 'overdue': 'Overdue'};
+  static const _labels = {'all': 'All tasks', 'pending': 'Pending', 'done': 'Done', 'overdue': 'Overdue'};
 
   @override
   void initState() {
@@ -565,7 +565,7 @@ class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
   }
 
   bool _in(String status, Map<String, dynamic> t) =>
-      switch (status) { 'done' => _isDone(t), 'overdue' => _isOverdue(t), _ => _isPending(t) };
+      switch (status) { 'all' => true, 'done' => _isDone(t), 'overdue' => _isOverdue(t), _ => _isPending(t) };
 
   @override
   Widget build(BuildContext context) {
@@ -608,8 +608,11 @@ class _AssignedTaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final colour = _isOverdue(t) ? AppColors.danger : _isDone(t) ? AppColors.success : AppColors.warning;
-    final status = _isOverdue(t) ? 'Overdue' : _isDone(t) ? 'Done' : 'Pending';
+    final cancelled = t['state'] == 'cancelled';
+    final colour = cancelled
+        ? AppColors.muted
+        : _isOverdue(t) ? AppColors.danger : _isDone(t) ? AppColors.success : AppColors.warning;
+    final status = cancelled ? 'Cancelled' : _isOverdue(t) ? 'Overdue' : _isDone(t) ? 'Done' : 'Pending';
     return InkWell(
       onTap: () async {
         await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(task: t, canAct: false)));
