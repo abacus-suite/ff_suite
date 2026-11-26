@@ -457,6 +457,9 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
   List<String> _territories = [];
   List<String> _routes = [];
 
+  /// Route name -> its District / Territory, as the report sends it.
+  Map<String, String> _routeTerritory = {};
+
   /// The employee's planned beat days in the range: `{date, beat: {name}, territory?}`. Gives each route its dates.
   List<Map<String, dynamic>> _plan = [];
   String? _currency;
@@ -582,6 +585,11 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
         };
         _territories = _namesOf(r['territories']);
         _routes = _namesOf(r['routes']);
+        _routeTerritory = {
+          for (final row in _rowsOf(details['routes']))
+            if (_nameOf(row['name']) != null && _nameOf(row['territory']) != null)
+              _nameOf(row['name'])!: _nameOf(row['territory'])!,
+        };
       });
       // Which days each route was worked, from the beat plan. Without it the list shows names only.
       try {
@@ -629,6 +637,10 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
         if (p['date'] != null) cur.dates.add('${p['date']}');
         final terr = _nameOf(p['territory']) ?? (beat is Map ? _nameOf(beat['territory']) : null);
         out[name] = (dates: cur.dates, territory: cur.territory ?? terr);
+      }
+      for (final e in out.entries.toList()) {
+        final known = _routeTerritory[e.key];
+        if (known != null) out[e.key] = (dates: e.value.dates, territory: known);
       }
       // A single territory for the whole range is the route's territory when nothing more precise is known.
       if (_territories.length == 1) {
