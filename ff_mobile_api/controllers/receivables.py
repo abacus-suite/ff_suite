@@ -632,9 +632,16 @@ class FieldForceReceivablesApi(http.Controller):
             'lines': lines, 'payments': payments, 'narration': None,
         })
 
-    @api_route('/api/v1/receivables/invoice/<int:move_id>/pdf', methods=('GET',))
+    # One route per method: with two @api_route on a method only one address is registered.
     @api_route('/api/v1/invoices/<int:move_id>/pdf', methods=('GET',))
+    def invoice_pdf_short(self, employee, move_id, **kw):
+        return self._invoice_pdf(move_id)
+
+    @api_route('/api/v1/receivables/invoice/<int:move_id>/pdf', methods=('GET',))
     def invoice_pdf(self, employee, move_id, **kw):
+        return self._invoice_pdf(move_id)
+
+    def _invoice_pdf(self, move_id):
         """Downloads the PDF for an invoice, credit note or debit note (account.move)."""
         _check_accounting()
         env = request.env

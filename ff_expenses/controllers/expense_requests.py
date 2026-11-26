@@ -131,9 +131,15 @@ class FieldForceExpenseRequestsApi(http.Controller):
             raise ApiError(str(error), 400, 'invalid')
         return ok(request_data(rec))
 
-    @api_route('/api/v1/expense-requests/<int:request_id>/resubmit', methods=('POST',))
     @api_route('/api/v1/expense-requests/<int:request_id>/update', methods=('POST',))
+    def update(self, employee, request_id, **kw):
+        return self._resubmit(employee, request_id)
+
+    @api_route('/api/v1/expense-requests/<int:request_id>/resubmit', methods=('POST',))
     def resubmit(self, employee, request_id, **kw):
+        return self._resubmit(employee, request_id)
+
+    def _resubmit(self, employee, request_id):
         rec = request.env['ff.expense.request'].sudo().browse(request_id).exists()
         if not rec or rec.employee_id != employee:
             raise ApiError('Request not found.', 404, 'not_found')
