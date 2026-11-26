@@ -606,6 +606,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                     ('One-time / Recurring', _beatRecurrence(b)),
                     ('Repeat', _beatRepeat(b)),
                   ],
+                  linesTitle: 'Outlets',
                   lineHead: const ['Outlet', 'Area'],
                   lines: [for (final o in _beatOutlets(b)) [_txt(o['name']) ?? '-', _txt(o['area']) ?? _txt(o['city']) ?? '']],
                   note: null,
@@ -958,7 +959,11 @@ class _Detail {
     this.steps = const [],
     this.pictures,
     this.distributor = false,
+    this.linesTitle = 'Items',
   });
+
+  /// What the lines below the details are: items of a request, or the outlets of a beat.
+  final String linesTitle;
 
   /// An onboarded outlet or distributor: its pictures (`[{id, label}]`), shown on the page; the decision then
   /// leads to the Reviewed page.
@@ -1100,7 +1105,7 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
           DocumentGallery(model: widget.documentModel!, id: widget.documentId!),
         if (d.lines.isNotEmpty)
           _card(
-            'Items (${d.lines.length})',
+            '${d.linesTitle} (${d.lines.length})',
             Column(children: [
               if (d.lineHead.isNotEmpty)
                 Padding(
