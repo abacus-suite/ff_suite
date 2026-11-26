@@ -388,7 +388,8 @@ class _NoteFlowDetailScreenState extends State<NoteFlowDetailScreen> {
                   _pdfButtons(asText(linked['pdf']) ?? (po ? null : '/api/v1/notes/${linked['id']}/pdf'), '${linked['name']}'),
                 ]),
         ),
-        _card('PDF', _pdfButtons(_pdfOf(r), name)),
+        // One set of PDF buttons on the page: the linked document's when there is one, else this document's.
+        if (linked == null) _card('PDF', _pdfButtons(_pdfOf(r), name)),
         FilledButton.icon(
           onPressed: reviewed
               ? null
