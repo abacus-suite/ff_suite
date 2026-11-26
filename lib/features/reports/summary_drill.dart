@@ -780,7 +780,13 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
       ]);
 
   void _boxPage(String kind, String title) => _push(EmployeeBoxScreen(
-      kind: kind, title: title, name: widget.name, rangeText: _rangeLabel, rows: _boxRows[kind] ?? const [], currency: _currency));
+      kind: kind,
+      title: title,
+      name: widget.name,
+      rangeText: _rangeLabel,
+      rows: _boxRows[kind] ?? const [],
+      currency: _currency,
+      onDownload: kind == 'outlets' ? () => _download(section: 'outlets') : null));
 
   void _visitsPage() => _push(EmployeeVisitsScreen(name: widget.name, rangeText: _rangeLabel, visits: _visits, orders: _orders));
 
@@ -824,9 +830,12 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
     );
   }
 
-  Future<void> _download() async {
-    final format = await _chooseSheet('Download report', '${widget.name.toUpperCase()} · $_rangeLabel', [
-      (Icons.grid_on_rounded, AppColors.success, 'excel', 'Excel', 'All boxes and details'),
+  /// The whole report, or with [section] 'outlets' the onboarded outlets alone.
+  Future<void> _download({String? section}) async {
+    final only = section == 'outlets';
+    final format = await _chooseSheet(only ? 'Download onboarded outlets' : 'Download report',
+        '${widget.name.toUpperCase()} · $_rangeLabel', [
+      (Icons.grid_on_rounded, AppColors.success, 'excel', 'Excel', only ? 'Outlet list with count' : 'All boxes and details'),
       (Icons.picture_as_pdf_rounded, AppColors.danger, 'pdf', 'PDF', 'Same report as a PDF'),
     ]);
     if (format == null || !mounted) return;
@@ -839,6 +848,7 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
         'start': fmtDate(_start),
         'end': fmtDate(_end),
         'format': format,
+        if (section != null) 'section': section,
       }) as Map<String, dynamic>;
       final path = asText(r['path'] ?? r['url']);
       if (path == null) throw Exception('The server did not send the report file.');
@@ -849,7 +859,7 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
       final dir = await getTemporaryDirectory();
       final safe = widget.name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       final stamp = '${fmtDate(_start)}_${fmtDate(_end)}';
-      file = File('${dir.path}/Employee_Report_${safe}_$stamp.${format == 'excel' ? 'xlsx' : 'pdf'}');
+      file = File('${dir.path}/${only ? 'Onboarded_Outlets' : 'Employee_Report'}_${safe}_$stamp.${format == 'excel' ? 'xlsx' : 'pdf'}');
       await file.writeAsBytes(response.bodyBytes, flush: true);
     } catch (e) {
       if (mounted) showProblem(context, e.toString());
@@ -987,7 +997,7 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
                           onTap: () => _boxPage('expenses', 'Expenses')),
                     ]),
                     const SizedBox(height: 8),
-                    GradientButton(label: 'Download report (Excel / PDF)', icon: Icons.download_rounded, busy: _downloading, onPressed: _download),
+                    GradientButton(label: 'Download report (Excel / PDF)', icon: Icons.download_rounded, busy: _downloading, onPressed: () => _download()),
                   ],
                 ],
               ),

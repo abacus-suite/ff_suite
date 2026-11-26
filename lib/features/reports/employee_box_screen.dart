@@ -14,7 +14,11 @@ class EmployeeBoxScreen extends StatelessWidget {
     required this.rangeText,
     required this.rows,
     this.currency,
+    this.onDownload,
   });
+
+  /// Shown as a download button on the page (Excel / PDF of this list).
+  final VoidCallback? onDownload;
 
   /// bottles | outlets | pos | leads | expenses
   final String kind;
@@ -44,14 +48,31 @@ class EmployeeBoxScreen extends StatelessWidget {
           Text('$title · $name', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           Text(rangeText, style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
+        actions: [
+          if (onDownload != null && rows.isNotEmpty)
+            IconButton(tooltip: 'Download', icon: const Icon(Icons.download_rounded), onPressed: onDownload),
+        ],
       ),
       body: rows.isEmpty
           ? const Center(child: Text('No details for these dates.', style: TextStyle(color: AppColors.muted)))
           : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+              if (kind == 'outlets') _count(),
               if (kind == 'bottles') _bottles() else for (final r in rows) _row(context, r),
             ]),
     );
   }
+
+  Widget _count() => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          const Icon(Icons.storefront_rounded, color: AppColors.success),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Outlet count', style: TextStyle(fontWeight: FontWeight.w800))),
+          Text('${rows.length}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.success)),
+        ]),
+      );
 
   Widget _bottles() {
     final total = rows.fold<num>(0, (a, r) => a + _n(r['qty'] ?? r['bottles']));
@@ -81,7 +102,10 @@ class EmployeeBoxScreen extends StatelessWidget {
     final (String title, String sub, String? right, String? chip) = switch (kind) {
       'outlets' => (
           _t(r['name']) ?? '-',
-          ['Onboarded ${_day(r['onboarded_date'] ?? r['date'])}', _t(r['category']), _t(r['mrp_category'])].whereType<String>().join(' · '),
+          [
+            ['Onboarded ${_day(r['onboarded_date'] ?? r['date'])}', _t(r['category']), _t(r['mrp_category'])].whereType<String>().join(' · '),
+            'Business category: ${_t(r['business_category']) ?? '-'}',
+          ].join('\n'),
           null,
           null,
         ),
