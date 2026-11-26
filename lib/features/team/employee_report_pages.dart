@@ -470,7 +470,7 @@ class _LateDaysScreenState extends State<LateDaysScreen> {
                   ),
                 ]),
               ),
-              if ((_minutes['${d['date']}'] ?? 0) > 0) _pill('${_minutes['${d['date']}']!.round()} min late', const Color(0xFFC2410C)),
+              if ((_minutes['${d['date']}'] ?? 0) > 0) _pill(fmtLate(_minutes['${d['date']}']!), const Color(0xFFC2410C)),
             ]),
           ),
       ]),

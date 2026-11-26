@@ -380,7 +380,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
           title: '${fmtTime(a['check_in'])} to ${a['check_out'] == null ? 'now' : fmtTime(a['check_out'])}',
           subtitle: [
             if (a['in_address'] != null) '${a['in_address']}',
-            if ((a['late_minutes'] as num? ?? 0) > 0) '${a['late_minutes']} min late',
+            if ((a['late_minutes'] as num? ?? 0) > 0) fmtLate(a['late_minutes'] as num),
             if (a['odometer_km'] != null) '${a['odometer_km']} km by the meter',
           ].join(' · '),
           trailing: '${((a['worked_hours'] as num?) ?? 0).toStringAsFixed(1)} h',

@@ -15,6 +15,17 @@ String fmtTime(dynamic iso) {
 
 String fmtDate(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 
+/// How late, as people say it: "45 mins late", "1 hr late", "1 hr 29 mins late".
+String fmtLate(num minutes) {
+  final total = minutes.round();
+  final h = total ~/ 60, m = total % 60;
+  return [
+    if (h > 0) '$h ${h == 1 ? 'hr' : 'hrs'}',
+    if (m > 0 || h == 0) '$m ${m == 1 ? 'min' : 'mins'}',
+    'late',
+  ].join(' ');
+}
+
 String fmtHours(num? hours) {
   final minutes = ((hours ?? 0) * 60).round();
   return '${minutes ~/ 60}h ${_two(minutes % 60)}m';
