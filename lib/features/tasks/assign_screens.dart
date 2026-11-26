@@ -576,7 +576,8 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
   List<Map<String, dynamic>>? _outlets;
   String? _error;
   String _search = '';
-  String? _area;
+  /// The areas ticked in the Area filter; none means all areas.
+  final Set<String> _areas = {};
   final Set<int> _picked = {};
   bool _busy = false;
 
@@ -700,9 +701,89 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
       setState(() {
         _territory = picked;
         _picked.clear();
-        _area = null;
+        _areas.clear();
       });
       _load();
+    }
+  }
+
+  /// The Area filter: the same sheet as District / Territory, with a search, ticks for several areas, Select all /
+  /// Clear all, and Done.
+  Future<void> _pickAreas(List<String> areas) async {
+    final ticked = Set<String>.of(_areas);
+    var query = '';
+    final picked = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, setSheet) {
+        final q = query.trim().toLowerCase();
+        final shown = areas.where((a) => q.isEmpty || a.toLowerCase().contains(q)).toList();
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(sheet).viewInsets.bottom),
+          child: SizedBox(
+            height: MediaQuery.of(sheet).size.height * 0.75,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                child: Row(children: [
+                  const Expanded(child: Text('Areas', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
+                  if (shown.any((a) => !ticked.contains(a)))
+                    TextButton(onPressed: () => setSheet(() => ticked.addAll(shown)), child: const Text('Select all')),
+                  if (ticked.isNotEmpty)
+                    TextButton(onPressed: () => setSheet(ticked.clear), child: const Text('Clear all')),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextField(
+                  onChanged: (v) => setSheet(() => query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search area…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? const Center(child: Text('No area found.', style: TextStyle(color: AppColors.muted)))
+                    : ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => CheckboxListTile(
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: ticked.contains(shown[i]),
+                          title: Text(shown[i], style: const TextStyle(fontWeight: FontWeight.w700)),
+                          onChanged: (on) =>
+                              setSheet(() => on == true ? ticked.add(shown[i]) : ticked.remove(shown[i])),
+                        ),
+                      ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(sheet, ticked),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    child: Text(ticked.isEmpty ? 'Show all areas' : 'Done (${ticked.length} selected)'),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _areas
+          ..clear()
+          ..addAll(picked);
+      });
     }
   }
 
@@ -737,7 +818,7 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
     final areas = {for (final o in all) if (asText(o['area']) != null) asText(o['area'])!}.toList()..sort();
     final q = _search.trim().toLowerCase();
     final shown = all.where((o) {
-      if (_area != null && asText(o['area']) != _area) return false;
+      if (_areas.isNotEmpty && !_areas.contains(asText(o['area']))) return false;
       return q.isEmpty || '${o['name']}'.toLowerCase().contains(q);
     }).toList();
     String territoryLabel(Map<String, dynamic> t) => [asText(t['district']), asText(t['name'])].whereType<String>().join(' · ');
@@ -824,16 +905,13 @@ class _AssignOutletScreenState extends State<AssignOutletScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          PopupMenuButton<String>(
+          ActionChip(
             tooltip: 'Area',
-            initialValue: _area ?? '',
-            // '' is All areas: a menu item with no value counts as closing the menu and would change nothing.
-            onSelected: (v) => setState(() => _area = v.isEmpty ? null : v),
-            itemBuilder: (_) => [
-              const PopupMenuItem<String>(value: '', child: Text('All areas')),
-              for (final a in areas) PopupMenuItem<String>(value: a, child: Text(a)),
-            ],
-            child: Chip(avatar: const Icon(Icons.filter_list_rounded, size: 18), label: Text(_area ?? 'Area')),
+            avatar: const Icon(Icons.filter_list_rounded, size: 18),
+            label: Text(_areas.isEmpty ? 'Area' : (_areas.length == 1 ? _areas.first : '${_areas.length} areas'),
+                overflow: TextOverflow.ellipsis),
+            backgroundColor: _areas.isEmpty ? null : AppColors.primary.withValues(alpha: 0.12),
+            onPressed: areas.isEmpty ? null : () => _pickAreas(areas),
           ),
         ]),
         const SizedBox(height: 8),
