@@ -221,10 +221,21 @@ def _report_data(env, employee, person, low, high):
             'visits': visit_rows, 'tasks': task_rows,
             'bottles': bottle_rows, 'outlets': outlet_rows, 'pos': po_rows, 'leads': lead_rows,
             'expenses': expense_rows,
-            'routes': [{'name': b.name, 'territory': b.territory_id.name if 'territory_id' in b._fields else None}
-                       for b in beats],
+            'routes': [{'name': b.name, 'territory': _beat_territory(b, planned_lines)} for b in beats],
         },
     }
+
+
+def _beat_territory(beat, planned_lines):
+    """The District / Territory of one beat: its own, else that of the outlets planned on it, else its City / Town."""
+    if 'district_id' in beat._fields and beat.district_id:
+        return beat.district_id.name
+    partners = planned_lines.filtered(lambda l: l.day_id.beat_id == beat).mapped('partner_id') if planned_lines else None
+    if partners and 'ff_district_id' in partners._fields and partners.ff_district_id:
+        return ', '.join(partners.mapped('ff_district_id.name'))
+    if 'territory_id' in beat._fields and beat.territory_id:
+        return beat.territory_id.name
+    return None
 
 
 def _report_html(data):
