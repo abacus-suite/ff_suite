@@ -687,14 +687,13 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
 
   Widget _placeCell(String label, String key, {required bool route}) {
     final groups = _groups(key);
-    if (groups.isEmpty) return const SizedBox.shrink();
     final extra = groups.length - 1;
     return Expanded(
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: const TextStyle(fontSize: 10.5, color: AppColors.muted)),
-            Text(groups.keys.first, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            Text(groups.isEmpty ? '–' : groups.keys.first, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
           ]),
         ),
         if (extra > 0)
@@ -877,7 +876,6 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
     final name = widget.name;
     final initials = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
     final o = _overall ?? const {};
-    final hasPlaces = _groups('territory').isNotEmpty || _groups('route').isNotEmpty;
     final planned = o['planned'];
     return Scaffold(
       appBar: AppBar(
@@ -936,7 +934,8 @@ class _EmployeeReportScreenState extends State<EmployeeReportScreen> {
                       ]),
                     ),
                   ),
-                  if (hasPlaces)
+                  // Territory and Route are always there, a dash when nothing is known.
+                  if (_overall != null)
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
