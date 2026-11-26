@@ -27,7 +27,8 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
   List<Map<String, dynamic>>? _beats;
   bool _loadingBeats = false;
   String? _beatsError;
-  int? _beat;
+  /// The beats ticked: one or several, each assigned for the date.
+  final Set<int> _picked = {};
   bool _recurring = false;
   int _weeks = 4;
   bool _busy = false;
@@ -45,7 +46,7 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
   Future<void> _loadBeats(int from) async {
     setState(() {
       _from = from;
-      _beat = null;
+      _picked.clear();
       _beats = null;
       _beatsError = null;
       _loadingBeats = true;
@@ -72,31 +73,50 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
     final made = await Navigator.of(context).push<Object>(
         MaterialPageRoute(builder: (_) => CreateBeatScreen(member: '$owner', memberName: _nameOf(owner))));
     if (made == null || !mounted) return;
+    // The beats already ticked stay ticked, and the new one joins them.
+    final kept = _from == owner ? Set<int>.of(_picked) : <int>{};
     await _loadBeats(owner);
-    if (made is Map && made['id'] is int && mounted) setState(() => _beat = made['id'] as int);
+    if (!mounted) return;
+    setState(() {
+      _picked.addAll(kept);
+      if (made is Map && made['id'] is int) _picked.add(made['id'] as int);
+    });
   }
 
   Future<void> _save() async {
-    if (_to == null || _from == null || _beat == null) {
-      showProblem(context, 'Choose who it is for, whose beat, and the beat.');
+    if (_to == null || _from == null || _picked.isEmpty) {
+      showProblem(context, 'Choose who it is for, whose beats, and at least one beat.');
       return;
     }
     setState(() => _busy = true);
+    var done = 0, queued = false;
     try {
-      final result = await Services.outbox.submit('/api/v1/beats/assign', {
-        'uuid': const Uuid().v4(),
-        'beat_id': _beat,
-        'member': _to,
-        'date': fmtDate(_date),
-        'recurring': _recurring,
-        if (_recurring) 'repeat_weeks': _weeks,
-      });
+      // One assignment for each beat; a beat that went through is unticked, so a retry sends only the rest.
+      for (final beat in _picked.toList()) {
+        final result = await Services.outbox.submit('/api/v1/beats/assign', {
+          'uuid': const Uuid().v4(),
+          'beat_id': beat,
+          'member': _to,
+          'date': fmtDate(_date),
+          'recurring': _recurring,
+          if (_recurring) 'repeat_weeks': _weeks,
+        });
+        queued = queued || result.queued;
+        done++;
+        _picked.remove(beat);
+      }
       settleAndRefresh();
       if (!mounted) return;
-      showSnack(context, result.queued ? 'Saved on the phone; the beat is assigned when you are online.' : 'Beat assigned');
+      final what = done == 1 ? 'Beat' : '$done beats';
+      showSnack(context,
+          queued ? 'Saved on the phone; $what will be assigned when you are online.' : '$what assigned');
       Navigator.of(context).pop(true);
     } catch (e) {
-      if (mounted) showProblem(context, e.toString());
+      if (done > 0) settleAndRefresh();
+      if (mounted) {
+        final name = '${(_beats ?? []).where((b) => b['id'] == _picked.firstOrNull).firstOrNull?['name'] ?? 'the beat'}';
+        showProblem(context, done == 0 ? e.toString() : '$done assigned. Could not assign $name: $e');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -119,7 +139,11 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: GradientButton(label: 'Assign beat', icon: Icons.route_rounded, busy: _busy, onPressed: _save),
+          child: GradientButton(
+              label: _picked.length > 1 ? 'Assign ${_picked.length} beats' : 'Assign beat',
+              icon: Icons.route_rounded,
+              busy: _busy,
+              onPressed: _save),
         ),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
@@ -159,7 +183,8 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
         ),
         const SizedBox(height: 14),
         if (_from != null) ...[
-          Text('Beats of ${_nameOf(_from)}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+          Text('Beats of ${_nameOf(_from)} · choose one or more',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           const SizedBox(height: 6),
           OutlinedButton.icon(
               onPressed: _newBeat, icon: const Icon(Icons.add_road_rounded), label: const Text('Create a new beat')),
@@ -172,9 +197,12 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
             Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                onTap: () => setState(() => _beat = b['id'] as int),
-                leading: Icon(_beat == b['id'] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                    color: _beat == b['id'] ? AppColors.primary : AppColors.muted),
+                onTap: () => setState(() {
+                  final id = b['id'] as int;
+                  if (!_picked.remove(id)) _picked.add(id);
+                }),
+                leading: Icon(_picked.contains(b['id']) ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                    color: _picked.contains(b['id']) ? AppColors.primary : AppColors.muted),
                 title: Text([asText(b['code']), asText(b['name'])].whereType<String>().join(' · '),
                     style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text(
