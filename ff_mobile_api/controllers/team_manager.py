@@ -58,6 +58,41 @@ def _overdue(env, viewer, today):
     return {k: round(v, 2) for k, v in out.items()}
 
 
+def _add_ordered_bottles(env, person, start, end, rows):
+    """``bottles`` on each visit row: what the person took as demand from that outlet that day (free goods apart)."""
+    if 'ff.demand.line' not in env:
+        return
+    ordered = {}
+    for line in env['ff.demand.line'].sudo().search([
+            ('employee_id', '=', person.id), ('date', '>=', start), ('date', '<', end), ('state', '!=', 'cancelled')]):
+        if getattr(line, 'is_foc', False):
+            continue
+        key = (line.partner_id.id, person._ff_to_local(line.date).date().isoformat())
+        ordered[key] = ordered.get(key, 0) + line.quantity
+    for row in rows:
+        outlet = row.get('outlet') or {}
+        row['bottles'] = ordered.get((outlet.get('id'), row['date'])) or None
+
+
+def _add_collected(env, person, tasks, rows):
+    """``collected`` on finished payment tasks: the money taken from that customer on the day the task was done."""
+    if 'ff.collection' not in env:
+        return
+    by_id = {t.id: t for t in tasks}
+    for row in rows:
+        task = by_id.get(row['id'])
+        if not task or task.state != 'done' or not task.partner_id or not task.done_at \
+                or getattr(task, 'category', False) != 'collect_payment':
+            continue
+        low, high = person._ff_day_bounds(person._ff_to_local(task.done_at).date())
+        money = env['ff.collection'].sudo().search([
+            ('employee_id', '=', person.id), ('partner_id', '=', task.partner_id.id), ('date', '>=', low),
+            ('date', '<', high), ('state', '!=', 'cancelled')])
+        if money:
+            row['collected'] = round(sum(money.mapped('amount')), 2)
+            row['currency'] = person.company_id.currency_id.name
+
+
 def _visit_rows(env, person, start, end, planned_lines):
     """The visits of the period: every outlet planned on a beat (visited when the person checked in there that day),
     then the visits made outside the plan. An offsite visit does not count as visited.
@@ -163,6 +198,7 @@ def _report_data(env, employee, person, low, high):
         mine = person.sudo()
         territories = mine.ff_district_ids or mine.ff_secondary_district_ids
     visit_rows = _visit_rows(env, person, start, end, planned_lines)
+    _add_ordered_bottles(env, person, start, end, visit_rows)
     visits_done = len([row for row in visit_rows if row['done']])
 
     # ---- tasks
@@ -187,6 +223,7 @@ def _report_data(env, employee, person, low, high):
                       'photos': env['ir.attachment'].sudo().search_count([('res_model', '=', 'ff.task'),
                                                                           ('res_id', '=', t.id)])}
                      for t in tasks]
+        _add_collected(env, person, tasks, task_rows)
 
     # Adhoc tasks the person did on their own (nobody assigned them): they are tasks too, and done.
     if 'ff.task.log' in env:
