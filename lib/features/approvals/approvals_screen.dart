@@ -291,7 +291,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     String rejectLabel = 'Reject',
     Future<bool> Function(bool approve)? onDecide,
     _Detail? detail,
-    bool reviewOnly = false,
+    bool reviewFirst = false,
+      bool reviewOnly = false,
     bool reviewed = false,
     String? reviewStatus,
   }) {
@@ -359,6 +360,15 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                           color: reviewed ? AppColors.success : AppColors.muted),
                     ),
                   ])
+                else if (reviewFirst && detail != null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : view,
+                      icon: const Icon(Icons.touch_app_rounded, size: 18),
+                      label: const Text('Tap to Review'),
+                    ),
+                  )
                 else
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   OutlinedButton(
@@ -369,7 +379,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                   const SizedBox(width: 8),
                   FilledButton(onPressed: busy ? null : () => go(true), child: Text(approveLabel)),
                 ]),
-                if (detail != null)
+                if (detail != null && !reviewFirst)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Row(children: [
@@ -603,6 +613,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             _card(
               kind: 'client',
               approveLabel: 'Accept',
+              // An onboarded outlet is opened and read first: Accept and Reject are on its details.
+              reviewFirst: true,
               detail: _Detail(title: '${c['name']}', status: 'Waiting for review', amount: null, facts: [
                 ('Submitted by', '${(c['added_by'] as Map?)?['name'] ?? '-'}'),
                 ('Added on', fmtTime(c['added_at'])),
