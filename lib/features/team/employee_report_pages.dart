@@ -233,9 +233,10 @@ class EmployeeTasksScreen extends StatelessWidget {
   static bool _done(Map<String, dynamic> t) => t['state'] == 'done';
 
   static String _type(Map<String, dynamic> t) {
-    final v = t['type'] ?? t['kind'] ?? t['category'];
+    // Grouped by what the task is (Collect Payment, Adhoc Task…); `type` only says onsite or offsite.
+    final v = t['category'] ?? t['kind'];
     if (v is Map) return '${v['name']}';
-    return v == null || '$v'.isEmpty ? 'Adhoc Task' : '$v';
+    return v == null || v == false || '$v'.isEmpty ? 'Other Task' : '$v';
   }
 
   @override
@@ -272,7 +273,12 @@ class EmployeeTasksScreen extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  Text(t['due'] != null ? 'Due ${_short(t['due'])}' : '', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                  Text(
+                      [
+                        if (t['due'] != null) 'Due ${_short(t['due'])}',
+                        if (t['collected'] is num) '${fmtMoney(t['collected'] as num, t['currency'] as String?)} collected',
+                      ].join(' · '),
+                      style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                 ]),
               ),
               Column(
