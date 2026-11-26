@@ -35,7 +35,10 @@ String taskStateWord(Map<String, dynamic> task) =>
 
 /// My tasks, and my team's when I have one.
 class TasksScreen extends StatefulWidget {
-  const TasksScreen({super.key});
+  const TasksScreen({super.key, this.assignHome = false});
+
+  /// The manager's Assign tab: only the choice of what to assign, with no task list.
+  final bool assignHome;
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -59,6 +62,8 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // The Assign tab shows no list, so it reads none.
+    if (_choosingOnly) return;
     Services.refresh.addListener(_quiet);
     WidgetsBinding.instance.addObserver(this);
     _ticker = Timer.periodic(const Duration(minutes: 2), (_) => _quiet());
@@ -107,6 +112,8 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (changed == true) _load();
   }
 
+  bool get _choosingOnly => widget.assignHome && _isManager;
+
   /// "Choose what to assign": a task, or a target for bottles and outlets onboarded.
   Future<void> _assign() async {
     final choice = await showModalBottomSheet<String>(
@@ -146,46 +153,56 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 ],
               ),
               const SizedBox(height: 18),
-              _assignOptionCard(
-                icon: Icons.assignment_turned_in_rounded,
-                iconColor: AppColors.success,
-                iconBg: const Color(0xFFDCFCE7),
-                title: 'Assign Task',
-                subtitle: 'A task to one employee',
-                onTap: () => Navigator.pop(sheet, 'task'),
-              ),
-              const SizedBox(height: 12),
-              _assignOptionCard(
-                icon: Icons.track_changes_rounded,
-                iconColor: AppColors.purple,
-                iconBg: const Color(0xFFEDE8FF),
-                title: 'Assign Target',
-                subtitle: 'Quarterly, monthly or weekly',
-                onTap: () => Navigator.pop(sheet, 'target'),
-              ),
-              const SizedBox(height: 12),
-              _assignOptionCard(
-                icon: Icons.storefront_rounded,
-                iconColor: AppColors.warning,
-                iconBg: const Color(0xFFFFEDD5),
-                title: 'Assign Outlet',
-                subtitle: 'Give outlets to an employee',
-                onTap: () => Navigator.pop(sheet, 'outlet'),
-              ),
-              const SizedBox(height: 12),
-              _assignOptionCard(
-                icon: Icons.route_rounded,
-                iconColor: AppColors.primary,
-                iconBg: const Color(0xFFDBEAFE),
-                title: 'Assign Beat',
-                subtitle: 'Give a beat for a date',
-                onTap: () => Navigator.pop(sheet, 'beat'),
-              ),
+              ..._assignCards((choice) => Navigator.pop(sheet, choice)),
             ],
           ),
         ),
       ),
     );
+    if (choice != null) await _go(choice);
+  }
+
+  /// What can be assigned: a card for each.
+  List<Widget> _assignCards(ValueChanged<String> onChoose) => [
+        _assignOptionCard(
+          icon: Icons.assignment_turned_in_rounded,
+          iconColor: AppColors.success,
+          iconBg: const Color(0xFFDCFCE7),
+          title: 'Assign Task',
+          subtitle: 'A task to one employee',
+          onTap: () => onChoose('task'),
+        ),
+        const SizedBox(height: 12),
+        _assignOptionCard(
+          icon: Icons.track_changes_rounded,
+          iconColor: AppColors.purple,
+          iconBg: const Color(0xFFEDE8FF),
+          title: 'Assign Target',
+          subtitle: 'Quarterly, monthly or weekly',
+          onTap: () => onChoose('target'),
+        ),
+        const SizedBox(height: 12),
+        _assignOptionCard(
+          icon: Icons.storefront_rounded,
+          iconColor: AppColors.warning,
+          iconBg: const Color(0xFFFFEDD5),
+          title: 'Assign Outlet',
+          subtitle: 'Give outlets to an employee',
+          onTap: () => onChoose('outlet'),
+        ),
+        const SizedBox(height: 12),
+        _assignOptionCard(
+          icon: Icons.route_rounded,
+          iconColor: AppColors.primary,
+          iconBg: const Color(0xFFDBEAFE),
+          title: 'Assign Beat',
+          subtitle: 'Give a beat for a date',
+          onTap: () => onChoose('beat'),
+        ),
+      ];
+
+  /// Goes on to the form of the chosen kind.
+  Future<void> _go(String choice) async {
     if (choice == 'task') {
       await _newTask();
     } else if (choice == 'target' && mounted) {
@@ -255,13 +272,25 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   Future<void> _newTask() async {
     final created = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const NewTaskScreen()));
-    if (created == true) {
+    if (created == true && !_choosingOnly) {
       _load();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_choosingOnly) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Assign')),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(2, 0, 2, 14),
+            child: Text('Choose what to assign to your team', style: TextStyle(color: AppColors.muted, fontSize: 13.5)),
+          ),
+          ..._assignCards(_go),
+        ]),
+      );
+    }
     final tasks = ((_data?['tasks'] as List?) ?? []).cast<Map<String, dynamic>>();
     final summary = (_data?['summary'] as Map?)?.cast<String, dynamic>() ?? const {};
     return Scaffold(

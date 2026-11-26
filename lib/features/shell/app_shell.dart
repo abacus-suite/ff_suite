@@ -93,7 +93,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           _ShellTab('customers', Icons.storefront_outlined, Icons.storefront_rounded, '${profile.label('client', 'Client')}s',
               const ClientsScreen(embedded: true)),
         _ShellTab('team', Icons.groups_2_outlined, Icons.groups_2_rounded, 'My Team', kUseLeadManagerUi ? MyTeamScreen() : TeamTreeScreen()),
-        const _ShellTab('tasks', Icons.assignment_ind_outlined, Icons.assignment_ind_rounded, 'Assign', TasksScreen()),
+        const _ShellTab('tasks', Icons.assignment_ind_outlined, Icons.assignment_ind_rounded, 'Assign', TasksScreen(assignHome: true)),
         const _ShellTab('reports', Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'Reports', ReportsScreen()),
       ];
     }
