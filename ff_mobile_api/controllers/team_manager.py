@@ -58,6 +58,61 @@ def _overdue(env, viewer, today):
     return {k: round(v, 2) for k, v in out.items()}
 
 
+def _visit_rows(env, person, start, end, planned_lines):
+    """The visits of the period: every outlet planned on a beat (visited when the person checked in there that day),
+    then the visits made outside the plan. An offsite visit does not count as visited.
+
+    ``type`` is what the app files each one under: Beat Route (Onsite / Offsite), Distributor Visit, New Visit or
+    Follow up."""
+    def day_of(visit):
+        return person._ff_to_local(visit.check_in_at).date()
+
+    def is_distributor(partner):
+        return bool(('ff_is_distributor' in partner._fields and partner.ff_is_distributor)
+                    or getattr(partner, 'ff_category_type', '') == 'distributor')
+
+    Visit = env['ff.visit'].sudo()
+    made = Visit.search([('employee_id', '=', person.id), ('check_in_at', '>=', start), ('check_in_at', '<', end)],
+                        order='check_in_at')
+    by_day = {}
+    for visit in made:
+        by_day.setdefault((visit.partner_id.id, day_of(visit)), []).append(visit)
+
+    rows, planned = [], set()
+    for line in (planned_lines.sorted(lambda l: (l.day_id.date, l.id)) if planned_lines else []):
+        key = (line.partner_id.id, line.day_id.date)
+        if key in planned:
+            continue  # the same outlet on two beats of one day is one visit
+        planned.add(key)
+        there = by_day.get(key) or ([line.visit_id] if line.visit_id else [])
+        onsite = [v for v in there if v.visit_type != 'offsite']
+        if is_distributor(line.partner_id):
+            kind = 'Distributor Visit'
+        else:
+            kind = 'Onsite' if onsite else ('Offsite' if there else '')
+        rows.append({'date': line.day_id.date.isoformat(), 'outlet': ref(line.partner_id),
+                     'beat': line.day_id.beat_id.name or None, 'done': bool(onsite),
+                     'type': kind, 'visit_type': kind.lower() or None})
+
+    for (partner_id, day), there in by_day.items():
+        if (partner_id, day) in planned or not any(v.visit_type != 'offsite' for v in there):
+            continue
+        partner = there[0].partner_id
+        if not partner:
+            continue
+        if is_distributor(partner):
+            kind = 'Distributor Visit'
+        elif getattr(partner, 'ff_category_type', '') == 'lead' and Visit.search_count(
+                [('employee_id', '=', person.id), ('partner_id', '=', partner.id),
+                 ('check_in_at', '<', there[0].check_in_at)], limit=1):
+            kind = 'Follow up'
+        else:
+            kind = 'New Visit'
+        rows.append({'date': day.isoformat(), 'outlet': ref(partner), 'beat': None, 'done': True,
+                     'type': kind, 'visit_type': kind.lower()})
+    return sorted(rows, key=lambda row: row['date'])
+
+
 def _report_data(env, employee, person, low, high):
     """Everything the Employee report shows for one person between two dates."""
     start = employee._ff_day_bounds(low)[0]
@@ -107,13 +162,8 @@ def _report_data(env, employee, person, low, high):
     if not territories and 'ff_district_ids' in person._fields:
         mine = person.sudo()
         territories = mine.ff_district_ids or mine.ff_secondary_district_ids
-    visits_done = len(planned_lines.filtered(lambda l: l.visit_id)) if planned_lines else 0
-    visit_rows = []
-    for line in planned_lines.sorted(lambda l: (l.day_id.date, l.id)):
-        v_type = (line.visit_id.visit_type or 'onsite').capitalize() if line.visit_id else ''
-        visit_rows.append({'date': line.day_id.date.isoformat(), 'outlet': ref(line.partner_id),
-                           'beat': line.day_id.beat_id.name or None, 'done': bool(line.visit_id),
-                           'type': v_type, 'visit_type': v_type.lower() if v_type else None})
+    visit_rows = _visit_rows(env, person, start, end, planned_lines)
+    visits_done = len([row for row in visit_rows if row['done']])
 
     # ---- tasks
     task_total = task_done = 0
@@ -213,7 +263,7 @@ def _report_data(env, employee, person, low, high):
         'routes': [b.name for b in beats],
         'days_worked': len(days), 'late_days': len(late_days),
         'distance_km': round(km, 1), 'hours': round(hours, 2),
-        'visits': {'done': visits_done, 'planned': len(planned_lines)},
+        'visits': {'done': visits_done, 'planned': len(visit_rows)},
         'tasks': {'done': task_done, 'total': task_total},
         'bottles': actual['bottles'], 'outlets': actual['outlets'],
         'pos_to_distributor': pos, 'new_leads': leads, 'expenses': expenses,
