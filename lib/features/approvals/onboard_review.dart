@@ -196,7 +196,8 @@ class _OnboardDetailScreenState extends State<OnboardDetailScreen> {
     final margin = c['margin'] is num ? '${fmtQty(c['margin'] as num)}%' : _value(c['margin']);
     final rows = <(String, String)>[
       ('Status', 'Waiting for review'),
-      ('Category', or(_value(c['category']) ?? _value(c['category_type']))),
+      // The line of business (Café, Restaurant…); a distributor has none, so it shows what it is.
+      ('Category', or(_value(c['business_category']) ?? _value(c['category']) ?? _value(c['category_type']))),
       ('GSTIN', or(_value(c['gstin'] ?? c['vat']))),
       ('Region', or(_value(c['region']))),
       ('District / Territory', join([_value(c['district']), _value(c['territory'])])),
