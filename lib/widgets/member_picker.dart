@@ -23,7 +23,10 @@ class TeamScope {
 /// "Only me ▾" chip that switches a screen between me, my team and one person.
 /// Hidden for people without a team. [value] is 'me', 'team' or an employee id.
 class MemberPicker extends StatefulWidget {
-  const MemberPicker({super.key, required this.value, required this.onChanged, this.dense = false});
+  const MemberPicker({super.key, required this.value, required this.onChanged, this.dense = false, this.idleLabel});
+
+  /// Shown while no single person is chosen, where All / Me / My Team have chips of their own.
+  final String? idleLabel;
 
   final String value;
   final ValueChanged<String> onChanged;
@@ -47,6 +50,7 @@ class _MemberPickerState extends State<MemberPicker> {
   List<Map<String, dynamic>> get _members => ((_data?['members'] as List?) ?? []).cast<Map<String, dynamic>>();
 
   String get _label => switch (widget.value) {
+        'me' || 'team' || 'myteam' when widget.idleLabel != null => widget.idleLabel!,
         'me' => 'Only me',
         'team' => 'Me + team',
         _ => '${_members.where((m) => '${m['id']}' == widget.value).firstOrNull?['name'] ?? 'Employee'}',

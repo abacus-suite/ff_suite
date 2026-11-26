@@ -431,16 +431,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
         ],
       ),
     );
-    final picker = _isManagerInManagerMode
-        ? MemberPicker(
-            value: _member,
-            dense: true,
-            onChanged: (value) {
-              setState(() => _member = value);
-              _load();
-            },
-          )
-        : null;
+    // Manager mode: All (me and my team), Me, My Team (without me), or one person.
+    final picker = _isManagerInManagerMode ? _memberFilters() : null;
     final titleText = widget.title ?? (widget.pickMode
         ? (_isOutletOnly ? 'Choose Outlet' : 'Choose $_clientLabel')
         : '${_clientLabel}s');
@@ -467,10 +459,9 @@ class _ClientsScreenState extends State<ClientsScreen> {
       // The tab has the whole width: title, then the list or map switch and the person picker.
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 12, 8),
-        child: Row(children: [
-          Expanded(child: title),
-          toggle,
-          if (picker != null) ...[const SizedBox(width: 6), picker],
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Expanded(child: title), toggle]),
+          if (picker != null) Padding(padding: const EdgeInsets.only(top: 8), child: picker),
         ]),
       );
     }
@@ -492,6 +483,34 @@ class _ClientsScreenState extends State<ClientsScreen> {
             padding: const EdgeInsets.only(left: 8, top: 8),
             child: Align(alignment: Alignment.centerLeft, child: picker),
           ),
+      ]),
+    );
+  }
+
+  Widget _memberFilters() {
+    void choose(String value) {
+      if (value == _member) return;
+      setState(() {
+        _member = value;
+        _openGroups.clear();
+      });
+      _load();
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (final (value, label) in const [('team', 'All'), ('me', 'Me'), ('myteam', 'My Team')])
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+              selected: _member == value,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => choose(value),
+            ),
+          ),
+        MemberPicker(value: _member, dense: true, idleLabel: 'Person', onChanged: choose),
       ]),
     );
   }
