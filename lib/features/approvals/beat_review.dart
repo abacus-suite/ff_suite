@@ -146,9 +146,12 @@ class _BeatDetailScreenState extends State<BeatDetailScreen> {
             child: Row(children: [
               Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5))),
               const SizedBox(width: 10),
-              Flexible(
+              // Not a flex child: it takes only its own width (wrapping past 130), so every area ends at the right edge.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 130),
                 child: Text(area,
-                    textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
               ),
             ]),
           ),
