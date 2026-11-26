@@ -6,6 +6,8 @@ app asks it questions rather than keeping its own version of the truth.
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from odoo.addons.ff_base.tools import to_iso
+
 APP_STATES = {
     'draft': 'Draft',
     'confirm': 'Waiting approval',
@@ -54,6 +56,8 @@ class HrLeave(models.Model):
         return False
 
     def _check_sick_leave_attachment_mandatory(self):
+        if self.env.context.get('ff_certificate_coming'):
+            return  # the app's certificate is attached right after the request is saved
         for leave in self:
             if leave.state in ('cancel', 'refuse'):
                 continue
@@ -105,7 +109,7 @@ class HrLeave(models.Model):
             'reason': self.private_name or self.name or '',
             'employee': {'id': self.employee_id.id, 'name': self.employee_id.name},
             'can_cancel': self.state in ('draft', 'confirm'),
-            'requested_on': fields.Datetime.to_string(self.create_date) if self.create_date else None,
+            'requested_on': to_iso(self.create_date) if self.create_date else None,
             'approval': self._ff_approval_payload(),
         }
 
@@ -303,10 +307,22 @@ class HrLeave(models.Model):
             if 'request_date_from_period' in self._fields:
                 values['request_date_from_period'] = 'pm' if data.get('half_day_period') == 'pm' else 'am'
         self._ff_refuse_clash(employee, date_from, date_to, values)
+        certificate = data.get('medical_certificate')
+        if not isinstance(certificate, str) or not certificate.strip():
+            certificate = None
+        elif certificate.startswith('data:') and ',' in certificate:
+            certificate = certificate.split(',', 1)[1]
         leave = self.sudo().with_context(
-            mail_create_nosubscribe=True, leave_skip_date_check=True).create(values)
+            mail_create_nosubscribe=True, leave_skip_date_check=True,
+            ff_certificate_coming=bool(certificate)).create(values)
+        if certificate:
+            self.env['ir.attachment'].sudo().create({
+                'name': 'medical_certificate.jpg', 'datas': certificate, 'res_model': 'hr.leave',
+                'res_id': leave.id, 'mimetype': 'image/jpeg'})
+            leave = leave.with_context(ff_certificate_coming=False)
         manager = employee._ff_approvers_for('leave') or (getattr(employee, 'leave_manager_id', False) and employee.leave_manager_id.sudo().employee_id)
-        if manager and 'ff.notification' in self.env:
+        # A request Odoo approved at once (a type that needs no approval) asks nobody.
+        if leave.state == 'confirm' and manager and 'ff.notification' in self.env:
             self.env['ff.notification'].sudo().ff_push(
                 title=self.env._('Leave to Approve'),
                 body=self.env._('%(employee)s requested leave (%(from_date)s to %(to_date)s).',
@@ -417,6 +433,7 @@ class HrLeave(models.Model):
         leaves = self.sudo().search([
             ('employee_id', 'in', team.ids), ('state', '=', 'confirm'),
         ], order='request_date_from') if team else self.browse()
+        leaves |= self._ff_waiting_as_leave_approver(employee)
         if self._ff_is_hr_approver(employee):
             # HR see a request only after the manager approved it.
             leaves |= self.sudo().search([('state', '=', 'validate1'),
@@ -438,6 +455,21 @@ class HrLeave(models.Model):
         return rows
 
     @api.model
+    def _ff_waiting_as_leave_approver(self, employee):
+        """Requests of people with no manager to send them to, whose Time Off approver is this person: they are the
+        one notified, so the request is theirs to decide."""
+        user = employee.sudo().user_id
+        Employee = self.env['hr.employee'].sudo()
+        if not user or 'leave_manager_id' not in Employee._fields:
+            return self.browse()
+        people = Employee.search([('leave_manager_id', '=', user.id), ('id', '!=', employee.id)]).filtered(
+            lambda p: not p._ff_approvers_for('leave'))
+        if not people:
+            return self.browse()
+        return self.sudo().search([('employee_id', 'in', people.ids), ('state', '=', 'confirm')],
+                                  order='request_date_from')
+
+    @api.model
     def _ff_is_hr_approver(self, employee):
         user = employee.sudo().user_id
         return bool(user and (user.has_group('hr_holidays.group_hr_holidays_user')
@@ -451,7 +483,8 @@ class HrLeave(models.Model):
         if second:
             if not self._ff_is_hr_approver(employee):
                 raise AccessError(self.env._('The manager approved this request; HR give the final approval.'))
-        elif self.employee_id not in employee._ff_approval_scope('leave'):
+        elif self.employee_id not in employee._ff_approval_scope('leave') \
+                and self.sudo() not in self._ff_waiting_as_leave_approver(employee):
             raise AccessError(self.env._('This request is not yours to decide.'))
         leave = self.sudo()
         if approve and second:
