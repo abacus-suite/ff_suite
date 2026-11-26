@@ -67,11 +67,11 @@ def work_alerts(env, employee, team, today):
         ('employee_id', 'in', ids), ('state', '=', 'validate'), ('request_date_from', '<=', today),
         ('request_date_to', '>=', today)])}
     # Not checked in: nobody on approved leave, and nobody who is in.
-    alert('not_punched_in', 'Not checked in yet', [p.name for p in team if p.id not in present and p.id not in on_leave])
+    alert('not_punched_in', 'Not punched in yet', [p.name for p in team if p.id not in present and p.id not in on_leave])
     # Checked in but no beat chosen for today.
     selected = {line.day_id.employee_id.id for line in rows('ff.route.plan.customer', [
         ('day_id.employee_id', 'in', ids), ('day_id.date', '=', today), ('selected', '=', True)])}
-    alert('beat_not_selected', 'Beat not selected today', [p.name for p in team if p.id in present and p.id not in selected])
+    alert('beat_not_selected', 'Beat plan not selected', [p.name for p in team if p.id in present and p.id not in selected])
     y_start, y_end = employee._ff_day_bounds(today - timedelta(days=1))
     alert('missed_checkout', 'Missed check-out yesterday', [a.employee_id.name for a in rows('hr.attendance', [
         ('employee_id', 'in', ids), ('check_in', '>=', y_start), ('check_in', '<', y_end), ('check_out', '=', False)])])
