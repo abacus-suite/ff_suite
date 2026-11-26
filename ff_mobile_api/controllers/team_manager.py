@@ -188,6 +188,27 @@ def _report_data(env, employee, person, low, high):
                                                                           ('res_id', '=', t.id)])}
                      for t in tasks]
 
+    # Adhoc tasks the person did on their own (nobody assigned them): they are tasks too, and done.
+    if 'ff.task.log' in env:
+        linked = []
+        if 'ff.task' in env and 'field_log_id' in env['ff.task']._fields:
+            linked = env['ff.task'].sudo().search([('employee_id', '=', person.id),
+                                                   ('field_log_id', '!=', False)]).mapped('field_log_id')
+        for log in env['ff.task.log'].sudo().search([
+                ('employee_id', '=', person.id), ('task_code', '=', 'adhoc'), ('date', '>=', start),
+                ('date', '<', end), ('id', 'not in', linked)], order='date'):
+            onsite = bool(log.visit_id and log.visit_id.visit_type == 'onsite')
+            customer = log.partner_id.display_name or None
+            task_rows.append({
+                'id': log.id, 'name': ' · '.join(x for x in (log.task_type_id.name or 'Adhoc Task', customer) if x),
+                'due': person._ff_to_local(log.date).date().isoformat(), 'state': 'done',
+                'type': 'Onsite' if onsite else 'Offsite', 'visit_type': 'onsite' if onsite else 'offsite',
+                'category': 'Adhoc Task', 'description': log.description or log.outcome_note or None,
+                'customer': customer, 'priority': None, 'assigned_by': 'Self', 'started_at': to_iso(log.date),
+                'done_at': to_iso(log.date), 'done_note': log.outcome_note or None, 'photos': log.photo_count})
+            task_total += 1
+            task_done += 1
+
     # ---- sales and onboarding
     actual = _bottles(env, person, low, high)
     pos = 0
