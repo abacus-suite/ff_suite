@@ -1,4 +1,5 @@
 """Onboarding a lead from the app."""
+import base64
 import logging
 import re
 
@@ -124,6 +125,24 @@ class FieldForceOnboardingApi(http.Controller):
     @api_route('/api/v1/onboarding/options', methods=('GET',))
     def options(self, employee, **kw):
         return ok(request.env['res.partner'].ff_onboarding_options())
+
+    @api_route('/api/v1/clients/<int:partner_id>/onboard-photos/<int:attachment_id>', methods=('GET',))
+    def onboard_photo(self, employee, partner_id, attachment_id, **kw):
+        """One onboarding picture, for whoever added the contact, the person who reviews it, or an administrator."""
+        partner = request.env['res.partner'].sudo().browse(partner_id).exists()
+        attachment = request.env['ir.attachment'].sudo().browse(attachment_id).exists()
+        if not partner or not attachment or attachment not in partner._ff_onboard_photos():
+            raise ApiError('Not found.', 404, 'not_found')
+        owner = partner.ff_created_by_employee_id
+        user = employee.sudo().user_id
+        allowed = bool(user and user.has_group('ff_base.group_ff_admin')) or bool(owner and (
+            owner == employee or owner in employee._ff_approval_scope('onboarding')))
+        if not allowed:
+            raise ApiError('Not found.', 404, 'not_found')
+        data = attachment.raw or base64.b64decode(attachment.datas or b'')
+        return request.make_response(data, headers=[
+            ('Content-Type', attachment.mimetype or 'image/jpeg'), ('Content-Length', str(len(data))),
+            ('Cache-Control', 'private, max-age=3600')])
 
     @api_route('/api/v1/clients/<int:partner_id>/onboard', methods=('POST',))
     def onboard(self, employee, partner_id, **kw):

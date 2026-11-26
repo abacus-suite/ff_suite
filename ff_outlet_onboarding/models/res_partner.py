@@ -527,6 +527,7 @@ class ResPartner(models.Model):
         missing = partner.ff_onboard_missing(kind)
         if missing:
             raise ValidationError(self.env._('Still needed: %s.', ', '.join(missing)))
+        partner._ff_save_onboard_photos(data.get('photos'))
         if self._ff_onboard_needs_review(employee):
             # Everything is saved, but the contact stays a New Lead until the manager accepts it.
             partner.write({'ff_category_id': previous_category.id or False, 'ff_onboard_category_id': category.id,
@@ -540,6 +541,33 @@ class ResPartner(models.Model):
             partner.outlet_onboard_date = today
         return partner
 
+
+    # ------------------------------------------------------------------
+    # The pictures taken while onboarding
+    # ------------------------------------------------------------------
+    def _ff_onboard_photos(self):
+        self.ensure_one()
+        return self.env['ir.attachment'].sudo().search(
+            [('res_model', '=', 'res.partner'), ('res_id', '=', self.id), ('description', '=', 'ff_onboard_photo')],
+            order='id')
+
+    def _ff_save_onboard_photos(self, photos):
+        """``[{tag, data}]`` from the app: one picture per tag, a new one replacing the old."""
+        self.ensure_one()
+        labels = {'front': 'Front', 'signboard': 'Sign board'}
+        for photo in photos or []:
+            if not isinstance(photo, dict) or photo.get('tag') not in labels or not isinstance(photo.get('data'), str):
+                continue
+            raw = photo['data']
+            if raw.startswith('data:') and ',' in raw:
+                raw = raw.split(',', 1)[1]
+            if not raw:
+                continue
+            name = '%s.jpg' % labels[photo['tag']]
+            self._ff_onboard_photos().filtered(lambda a: a.name == name).unlink()
+            self.env['ir.attachment'].sudo().create({
+                'name': name, 'datas': raw, 'res_model': 'res.partner', 'res_id': self.id,
+                'mimetype': 'image/jpeg', 'description': 'ff_onboard_photo'})
 
     # ------------------------------------------------------------------
     # The manager accepts an onboarding
@@ -600,7 +628,7 @@ class ResPartner(models.Model):
             'address': p.ff_billing_address or ', '.join(x for x in (p.street, p.street2, p.city, p.zip) if x) or None,
             'phone': p.phone or p.ff_poc_phone or None,
             'lat': p.partner_latitude or None, 'lng': p.partner_longitude or None,
-            'photos': p.ff_photo_count if 'ff_photo_count' in p._fields else None,
+            'pictures': [{'id': a.id, 'label': a.name.rsplit('.', 1)[0]} for a in p._ff_onboard_photos()],
         }
 
 
