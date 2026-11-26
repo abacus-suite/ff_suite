@@ -897,7 +897,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                       mainAxisSpacing: 10,
                       crossAxisSpacing: 10,
                       childAspectRatio: 1.32,
-                      children: [for (final k in _kinds) _tile(k)],
+                      // Categories with something waiting come first; those at zero go to the end (each keeps its order).
+                      children: [
+                        for (final k in _kinds.where((k) => _count(k.$1) > 0)) _tile(k),
+                        for (final k in _kinds.where((k) => _count(k.$1) == 0)) _tile(k),
+                      ],
                     ),
                   ] else ...[
                     Container(
