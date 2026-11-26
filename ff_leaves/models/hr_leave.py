@@ -3,7 +3,7 @@
 Odoo already models leave properly - types, allocations, approval steps - so the
 app asks it questions rather than keeping its own version of the truth.
 """
-from odoo import api, fields, models
+from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.ff_base.tools import to_iso
@@ -489,7 +489,9 @@ class HrLeave(models.Model):
         elif self.employee_id not in employee._ff_approval_scope('leave') \
                 and self.sudo() not in self._ff_waiting_as_leave_approver(employee):
             raise AccessError(self.env._('This request is not yours to decide.'))
-        leave = self.sudo()
+        # Who may decide was checked above; Odoo's own approval is applied by the system (the app has no Odoo user,
+        # and Odoo refuses the second approval to anybody but an officer).
+        leave = self.with_user(SUPERUSER_ID)
         if approve and second:
             leave.action_validate()
         elif approve:
@@ -502,7 +504,9 @@ class HrLeave(models.Model):
             title = self.env._('Leave Request Approved') if approve else self.env._('Leave Request Refused')
             body = self.env._('Your leave request (%(from_date)s to %(to_date)s) was %(status)s by %(manager)s.%(note)s',
                               from_date=self.request_date_from, to_date=self.request_date_to,
-                              status=self.env._('approved') if approve else self.env._('refused'),
+                              # A first approval is not the final one while HR have yet to decide.
+                              status=(self.env._('approved (HR approval pending)') if leave.state == 'validate1'
+                                      else self.env._('approved')) if approve else self.env._('refused'),
                               manager=employee.name,
                               note=(': ' + reason) if reason else '')
             self.env['ff.notification'].sudo().ff_push(

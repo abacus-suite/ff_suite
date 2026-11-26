@@ -4,7 +4,7 @@ Without a flow for Time Off nothing changes: Odoo's own leave approval runs as
 before. With one, the request waits for each approver in turn - in Odoo or in
 the app - and only the last "approve" validates the leave.
 """
-from odoo import api, fields, models
+from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import UserError
 
 
@@ -57,14 +57,32 @@ class HrLeave(models.Model):
 
     # -- the end of the chain: Odoo's own approval, all the way ------------
     def _ff_set_decision(self, approve, approver_user=False):
-        for leave in self.sudo().with_context(ff_chain_finished=True):
+        # The chain has already checked who may sign, and the app has no Odoo user of its own: Odoo's approval is
+        # applied by the system, which Odoo's officer checks accept.
+        for leave in self.with_user(SUPERUSER_ID).with_context(ff_chain_finished=True):
             if approve:
+                two_levels = leave.holiday_status_id.leave_validation_type == 'both'
+                signed = len(leave.approval_line_ids.filtered(lambda line: line.state == 'approved'))
                 if leave.state == 'confirm':
                     leave.action_approve()
-                if leave.state == 'validate1':
+                # With two levels, one signature is only the first: HR still give the second approval.
+                if leave.state == 'validate1' and not (two_levels and signed < 2):
                     leave.action_validate()
             elif leave.state not in ('refuse', 'cancel'):
                 leave.action_refuse()
+
+    def _ff_notify_owner(self, approved, note=''):
+        """A first approval is not the final one: the employee is not told the leave is approved while HR have yet
+        to decide."""
+        self.ensure_one()
+        if approved and self.sudo().state == 'validate1':
+            if 'ff.notification' in self.env:
+                self.env['ff.notification'].sudo().ff_push(
+                    employee=self.employee_id, title=self.env._('Leave: first approval'),
+                    body=self.env._('%s was approved by the manager and now waits for HR.', self.display_name),
+                    kind='info', record=self)
+            return None
+        return super()._ff_notify_owner(approved, note)
 
     # -- Odoo's buttons step through the chain instead of skipping it -----
     def action_approve(self, *args, **kwargs):
