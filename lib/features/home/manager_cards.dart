@@ -442,7 +442,11 @@ class WorkAlertsCard extends StatelessWidget {
                     if (key != 'expenses_not_sent' && people.isNotEmpty) {
                       // Every people alert opens the people concerned, with a call button.
                       Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => AlertPeopleScreen(title: '${a['title']}', people: people, members: members)));
+                          builder: (_) => AlertPeopleScreen(title: '${a['title']}', people: people, members: [
+                                // The numbers sent with the alert come first; the dashboard's team fills the rest.
+                                ...((a['contacts'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()),
+                                ...members,
+                              ])));
                     } else if (key == 'beat_not_planned' || key == 'beat_not_selected') {
                       Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const TeamBeatPlanScreen()),
@@ -516,7 +520,8 @@ String? _dueOf(Map<String, dynamic> t) {
 
 bool _isDone(Map<String, dynamic> t) => t['state'] == 'done';
 bool _isOverdue(Map<String, dynamic> t) => !_isDone(t) && t['is_overdue'] == true;
-bool _isPending(Map<String, dynamic> t) => !_isDone(t) && t['state'] != 'cancelled';
+/// Pending is what is still in time: a late task is counted and listed under Overdue only.
+bool _isPending(Map<String, dynamic> t) => !_isDone(t) && !_isOverdue(t) && t['state'] != 'cancelled';
 
 String _assignee(Map<String, dynamic> t) => '${t['employee'] is Map ? (t['employee'] as Map)['name'] : t['employee'] ?? t['to'] ?? ''}';
 
@@ -532,7 +537,8 @@ class AssignedTasksScreen extends StatefulWidget {
 }
 
 class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
-  late String _status = widget.initial;
+  /// Only what was tapped on Home: the other lists are opened from their own figures there.
+  late final String _status = widget.initial;
   List<Map<String, dynamic>>? _tasks;
   String? _error;
 
@@ -565,7 +571,6 @@ class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
   Widget build(BuildContext context) {
     final all = _tasks ?? const <Map<String, dynamic>>[];
     final shown = all.where((t) => _in(_status, t)).toList();
-    int n(String s) => all.where((t) => _in(s, t)).length;
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -581,19 +586,6 @@ class _AssignedTasksScreenState extends State<AssignedTasksScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
-                    Row(children: [
-                      for (final k in _labels.keys)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text('${_labels[k]} ${n(k)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                            selected: _status == k,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (_) => setState(() => _status = k),
-                          ),
-                        ),
-                    ]),
-                    const SizedBox(height: 8),
                     if (shown.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(30),
@@ -668,12 +660,18 @@ class AlertPeopleScreen extends StatelessWidget {
   /// Today's team from the dashboard call, to find a phone number and place when the alert gives only names.
   final List<Map<String, dynamic>> members;
 
+  /// Everything known about [name], from every entry that carries it (the first value of a field wins).
   Map<String, dynamic>? _member(String name) {
+    final found = <String, dynamic>{};
     for (final m in members) {
-      final who = m['employee'] is Map ? '${(m['employee'] as Map)['name']}' : '${m['name'] ?? ''}';
-      if (who.toLowerCase() == name.toLowerCase()) return m;
+      final employee = m['employee'] is Map ? (m['employee'] as Map).cast<String, dynamic>() : null;
+      final who = employee != null ? '${employee['name']}' : '${m['name'] ?? ''}';
+      if (who.toLowerCase() != name.toLowerCase()) continue;
+      for (final e in [...m.entries, ...?employee?.entries]) {
+        if (e.value != null && e.value != false && '${e.value}'.isNotEmpty) found.putIfAbsent(e.key, () => e.value);
+      }
     }
-    return null;
+    return found.isEmpty ? null : found;
   }
 
   @override
@@ -699,7 +697,7 @@ class AlertPeopleScreen extends StatelessWidget {
                     }
                     return null;
                   }
-                  final phone = pick(['phone', 'mobile']);
+                  final phone = pick(['latest_phone', 'phone', 'mobile', 'mobile_phone', 'work_phone']);
                   final place = pick(['place', 'location', 'last_seen']);
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),

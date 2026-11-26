@@ -461,7 +461,11 @@ class _ManagerHomeState extends State<ManagerHome> {
     final o = _block('overdue');
     final currency = _home?['currency'] as String?;
     final items = _rows(o['items']);
-    Widget part(IconData icon, Color tint, Color bg, String value, String label) => Expanded(
+    void open(String? kind) => Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => OverdueScreen(items: items, currency: currency, only: kind)));
+    Widget part(IconData icon, Color tint, Color bg, String value, String label, String kind) => Expanded(
+          child: GestureDetector(
+          onTap: () => open(kind),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 3),
             padding: const EdgeInsets.all(10),
@@ -472,11 +476,10 @@ class _ManagerHomeState extends State<ManagerHome> {
               Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               Text(label, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
             ]),
-          ),
+          )),
         );
     return _card(
-      onTap: () => Navigator.of(context)
-          .push(MaterialPageRoute(builder: (_) => OverdueScreen(items: items, currency: currency))),
+      onTap: () => open(null),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Icon(Icons.account_balance_wallet_rounded, color: _red, size: 20),
@@ -493,9 +496,9 @@ class _ManagerHomeState extends State<ManagerHome> {
         ]),
         const SizedBox(height: 10),
         Row(children: [
-          part(Icons.storefront_rounded, _sky, const Color(0xFFDBEAFE), fmtMoney(o['outlet'] as num?, currency), 'Outlet overdue'),
+          part(Icons.storefront_rounded, _sky, const Color(0xFFDBEAFE), fmtMoney(o['outlet'] as num?, currency), 'Outlet overdue', 'outlet'),
           part(Icons.local_shipping_rounded, _orange, const Color(0xFFFFF4D6),
-              fmtMoney(o['distributor'] as num?, currency), 'Distributor overdue'),
+              fmtMoney(o['distributor'] as num?, currency), 'Distributor overdue', 'distributor'),
         ]),
       ]),
     );
@@ -551,7 +554,7 @@ class _ManagerHomeState extends State<ManagerHome> {
       );
     }
 
-    final shown = latest.where((x) => _taskTab == 'overdue' ? x['status'] == 'overdue' : _taskTab == 'done' ? false : true).toList();
+    final shown = latest.where((x) => _taskTab == 'overdue' ? x['status'] == 'overdue' : _taskTab == 'done' ? false : x['status'] != 'overdue').toList();
     return _card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _head(Icons.assignment_turned_in_rounded, _blue, 'Tasks assigned by me',
@@ -909,7 +912,10 @@ class _PeopleScreenState extends State<PeopleScreen> {
 
 /// Overdue by outlet or by distributor, with the employee, the days and the invoices.
 class OverdueScreen extends StatefulWidget {
-  const OverdueScreen({super.key, required this.items, required this.currency});
+  const OverdueScreen({super.key, required this.items, required this.currency, this.only});
+
+  /// 'outlet' or 'distributor' when only that list was asked for.
+  final String? only;
 
   final List<Map<String, dynamic>> items;
   final String? currency;
@@ -919,14 +925,14 @@ class OverdueScreen extends StatefulWidget {
 }
 
 class _OverdueScreenState extends State<OverdueScreen> {
-  String _kind = 'outlet';
+  late String _kind = widget.only ?? 'outlet';
 
   static String _name(dynamic v) => v is Map ? '${v['name'] ?? ''}' : (v == null || v == false ? '' : '$v');
 
   @override
   Widget build(BuildContext context) {
     // The Home reply had the totals but not the lines behind them: fetch the overdue invoices instead.
-    if (widget.items.isEmpty) return const loaded.OverdueScreen();
+    if (widget.items.isEmpty) return loaded.OverdueScreen(initialType: _kind, only: widget.only != null);
     final rows = widget.items.where((i) => (i['kind'] ?? i['type']) == _kind).toList()
       ..sort((a, b) => ((b['amount'] as num?) ?? 0).compareTo((a['amount'] as num?) ?? 0));
     final today = DateTime.now();
@@ -935,13 +941,14 @@ class _OverdueScreenState extends State<OverdueScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFFEEF3FB),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Overdue', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          Text(widget.only == null ? 'Overdue' : (_kind == 'outlet' ? 'Outlet overdue' : 'Distributor overdue'),
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           Text('Team · as on ${today.day.toString().padLeft(2, '0')} ${monthNames[today.month - 1].substring(0, 3)}',
               style: const TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
       ),
       body: Column(children: [
-        Padding(
+        if (widget.only == null) Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: SizedBox(
             width: double.infinity,

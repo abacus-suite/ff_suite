@@ -9,7 +9,10 @@ import '../receivables/receivables_screen.dart';
 
 /// Where the Home Overdue card leads: the team's overdue money, outlet by outlet or distributor by distributor.
 class OverdueScreen extends StatefulWidget {
-  const OverdueScreen({super.key, this.initialType = 'outlet'});
+  const OverdueScreen({super.key, this.initialType = 'outlet', this.only = false});
+
+  /// Opened from the Outlet or the Distributor figure: that list only, with no switch.
+  final bool only;
 
   final String initialType; // outlet | distributor
 
@@ -80,12 +83,13 @@ class _OverdueScreenState extends State<OverdueScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Overdue', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          Text(widget.only ? (_type == 'outlet' ? 'Outlet overdue' : 'Distributor overdue') : 'Overdue',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           Text('Team · as on ${now.day.toString().padLeft(2, '0')} ${_months[now.month - 1]}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ]),
       ),
       body: Column(children: [
-        Padding(
+        if (!widget.only) Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: SizedBox(
             width: double.infinity,
