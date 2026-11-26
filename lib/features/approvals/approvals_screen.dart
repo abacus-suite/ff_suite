@@ -467,10 +467,20 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
 
   /// The leave's approval order. The server's steps when it sends them; otherwise the rule: manager, then HR.
   static List<String> _leaveSteps(Map<String, dynamic> l) {
-    final steps = (((l['approval'] as Map?)?['steps'] as List?) ?? []).whereType<Map>().toList();
+    var steps = (((l['approval'] as Map?)?['steps'] as List?) ?? []).whereType<Map>().toList();
+    // A waiting request whose steps are all "skipped" has no chain to show: an older server sends that.
+    if (steps.every((st) => st['state'] == 'skipped')) steps = [];
     if (steps.isEmpty) return const ['1. You (manager)', '2. HR – sees it only after you approve'];
+    const words = {
+      'done': 'approved',
+      'pending': 'waiting for approval',
+      'waiting': 'after the manager',
+      'rejected': 'rejected',
+      'skipped': 'not needed',
+    };
     return [
-      for (final (i, st) in steps.indexed) '${i + 1}. ${st['name']} · ${st['approver'] ?? ''} · ${st['state']}',
+      for (final (i, st) in steps.indexed)
+        '${i + 1}. ${[st['name'], st['approver'], words['${st['state']}'] ?? st['state']].map(asText).whereType<String>().where((t) => t.isNotEmpty).join(' · ')}',
     ];
   }
 
