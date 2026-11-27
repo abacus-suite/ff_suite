@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from odoo import fields, http
+from odoo.exceptions import UserError, ValidationError
 from odoo.http import request
 
 from .clients import to_int
