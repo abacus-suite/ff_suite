@@ -123,6 +123,39 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
         _ => [for (final child in ((root['children'] as List?) ?? []).cast<Map<String, dynamic>>()) (child, 0)],
       };
 
+  static const _scopes = [
+    ('team', 'My team', 'The people directly under', Icons.group_rounded),
+    ('sub', 'My team + their teams', 'The direct team and everybody under them', Icons.account_tree_rounded),
+    ('me', 'Only me', 'One person\'s own figures', Icons.person_rounded),
+    ('all', 'All', 'Everybody, the head included', Icons.groups_rounded),
+  ];
+
+  /// The filter's name; on somebody else's team it is not "mine".
+  String _scopeLabel(String key) {
+    final label = _scopes.firstWhere((s) => s.$1 == key).$2;
+    return widget.rootId == null ? label : label.replaceFirst('My team', 'Team').replaceFirst('Only me', 'Only this person');
+  }
+
+  Future<void> _chooseScope() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (key, _, hint, icon) in _scopes)
+            ListTile(
+              leading: Icon(icon, color: AppColors.primary),
+              title: Text(_scopeLabel(key), style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(key == 'team' ? '$hint ${widget.rootName ?? 'you'}' : hint, style: const TextStyle(fontSize: 12)),
+              trailing: _scope == key ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+              onTap: () => Navigator.pop(sheet, key),
+            ),
+        ]),
+      ),
+    );
+    if (choice != null && mounted) setState(() => _scope = choice);
+  }
+
   String _heading(String name) => switch (_scope) {
         'me' => name,
         'sub' => 'Team of $name and their teams',
@@ -201,24 +234,16 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
               const Padding(padding: EdgeInsets.all(40), child: const LoadingView()),
             if (_error != null && root == null) ErrorView(message: _error!, onRetry: _load),
             if (root != null) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  for (final (key, label) in [
-                    ('team', 'My team'),
-                    ('sub', 'My team + their teams'),
-                    ('me', 'Only me'),
-                    ('all', 'All'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(widget.rootId == null ? label : label.replaceFirst('My team', 'Team').replaceFirst('Only me', 'Only this person')),
-                        selected: _scope == key,
-                        onSelected: (_) => setState(() => _scope = key),
-                      ),
-                    ),
-                ]),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: _chooseScope,
+                  icon: const Icon(Icons.groups_rounded, size: 18),
+                  label: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_scopeLabel(_scope), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    const Icon(Icons.arrow_drop_down_rounded),
+                  ]),
+                ),
               ),
               const SizedBox(height: 8),
               _headCard(root, [for (final row in people) row.$1]),
