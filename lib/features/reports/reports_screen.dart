@@ -136,6 +136,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final reports = ((data?['reports'] as List?) ?? [])
         .cast<Map<String, dynamic>>()
         .where((r) {
+          // Not offered in the app at all (by the server's key, whatever the report is titled).
+          if (const {
+            'employee_sales', // Demand by employee
+            'employee_collections', // Collections by employee
+            'today_team', // Working & on leave
+            'order_values', // Demand by order value
+            'expense_summary', // Expenses by employee
+            'receivables',
+            'product_sales', // Product-wise demand
+          }.contains(r['key'])) {
+            return false;
+          }
           // "&" and plurals are written both ways ("Customer demand & collections"): compare the words.
           final title = '${r['title']}'.trim().toLowerCase().replaceAll('&', 'and').replaceAll(RegExp(r's\b'), '');
           // These two are not offered in either mode; the rest are hidden for an employee only.
