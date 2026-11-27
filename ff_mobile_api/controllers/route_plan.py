@@ -54,7 +54,7 @@ class FieldForceRoutePlanApi(http.Controller):
         route = request.env['ff.beat'].sudo().browse(int(beat_id or 0)).exists()
         if not route:
             raise ApiError('Choose a route.', 404, 'not_found')
-        if not request.env['ff.beat'].ff_can_use_beat(employee, route):
+        if not request.env['ff.beat'].ff_can_use_beat(employee, route) and not _has_days(employee, route):
             raise ApiError('That route is not one of yours.', 403, 'forbidden')
         day, customers = request.env['ff.beat.plan'].ff_app_route_customers(
             employee, route, fields.Date.to_date(date) if date else None)
@@ -190,7 +190,8 @@ class FieldForceRoutePlanApi(http.Controller):
         beat = request.env['ff.beat'].sudo().browse(beat_id).exists()
         if not beat:
             raise ApiError('Beat not found.', 404, 'not_found')
-        if beat.ff_created_by_employee_id != target and not request.env['ff.beat'].ff_can_use_beat(target, beat):
+        if beat.ff_created_by_employee_id != target and not request.env['ff.beat'].ff_can_use_beat(target, beat) \
+                and not _has_days(target, beat):
             raise ApiError('That beat is not one of yours.', 403, 'forbidden')
         days = request.env['ff.beat.plan'].sudo().search(
             [('employee_id', '=', target.id), ('beat_id', '=', beat.id)], order='date desc', limit=300)
@@ -281,17 +282,60 @@ class FieldForceRoutePlanApi(http.Controller):
 
     @api_route('/api/v1/beats/assign', methods=('POST',))
     def assign_beat(self, employee, **kw):
-        """A manager gives an existing beat (whoever's it is) to someone in the team for a day, once or repeating
-        every week: ``{uuid, beat_id, member, date, recurring, repeat_weeks}``."""
+        """A manager gives an existing beat (whoever's it is) to someone in the team for chosen days:
+        ``{uuid, beat_id, member, dates: [...]}`` (an older app: ``date`` with ``recurring, repeat_weeks``).
+
+        The person gets those days only: the beat is not added to their own beats, so they cannot plan it on other
+        days or change it. A one-time beat is given for days up to its expiry date."""
         data = dict(body())
         if not data.get('member') or str(data['member']) in ('me', 'team'):
             raise ApiError('Choose who the beat is for.', 400, 'invalid')
-        if not to_int(data.get('beat_id')):
+        beat = request.env['ff.beat'].sudo().browse(to_int(data.get('beat_id')) or 0).exists()
+        if not beat:
             raise ApiError('Choose the beat.', 400, 'invalid')
-        if not data.get('recurring'):
-            data.pop('repeat_weeks', None)
-        # A repeat of 0 weeks is one day; the weeks asked for count after the first day.
-        return self._plan_days(employee, data)
+        target, _label = _one(employee, data.get('member'))
+        today = target._ff_today()
+        dates = {fields.Date.to_date(d) for d in (data.get('dates') or []) if d}
+        if not dates:
+            first = fields.Date.to_date(data.get('date')) or today
+            weeks = max(min(to_int(data.get('repeat_weeks')) or 0, 12), 0) if data.get('recurring') else 0
+            dates = {first + timedelta(days=7 * week) for week in range(weeks + 1)}
+        if len(dates) > 100:
+            raise ApiError('Choose at most 100 days at a time.', 400, 'invalid')
+        if not beat.line_ids:
+            raise ApiError('%s has no customers yet.' % beat.display_name, 400, 'invalid')
+        expiry = beat.ff_expiry()
+        partners = beat.line_ids.partner_id.ids
+        Plan = request.env['ff.beat.plan'].sudo().with_context(ff_manager_plan=True)
+        made, skipped = [], []
+        for date in sorted(dates):
+            if date < today:
+                skipped.append({'date': date.isoformat(), 'reason': 'A past day cannot be planned.'})
+                continue
+            if expiry and date > expiry:
+                skipped.append({'date': date.isoformat(),
+                                'reason': 'One-time beat: it ends on %s.' % expiry.strftime('%d %b %Y')})
+                continue
+            holiday = request.env['ff.holiday']._ff_for(target, date) if 'ff.holiday' in request.env else None
+            if holiday and len(dates) > 1:
+                skipped.append({'date': date.isoformat(), 'reason': holiday.name})
+                continue
+            try:
+                with request.env.cr.savepoint():
+                    Plan.ff_plan_from_app(target, {'beat_id': beat.id, 'date': fields.Date.to_string(date),
+                                                   'partner_ids': partners})
+                made.append(date.isoformat())
+            except (UserError, ValidationError) as error:
+                skipped.append({'date': date.isoformat(), 'reason': str(error)[:160]})
+        if not made:
+            raise ApiError(skipped[0]['reason'] if skipped else 'Choose the days.', 400, 'invalid')
+        if 'ff.notification' in request.env and target != employee:
+            request.env['ff.notification'].sudo().ff_push(
+                title=request.env._('Beat Assigned'),
+                body=request.env._('%(by)s gave you %(beat)s for %(n)s day(s), from %(first)s.', by=employee.name,
+                                   beat=beat.name, n=len(made), first=made[0]),
+                kind='info', employee=target, record=beat)
+        return ok({'assigned': made, 'skipped': skipped, 'repeated': max(len(made) - 1, 0)}, status=201)
 
     def _plan_days(self, employee, data):
         target, _label = _one(employee, data.get('member'))
@@ -445,6 +489,12 @@ class FieldForceRoutePlanApi(http.Controller):
 
 
 _DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+
+def _has_days(employee, beat):
+    """Days of this beat were planned for the person (a manager gave them)."""
+    return bool(request.env['ff.beat.plan'].sudo().search_count(
+        [('employee_id', '=', employee.id), ('beat_id', '=', beat.id)], limit=1))
 
 
 def _beat_for_approval(beat):
