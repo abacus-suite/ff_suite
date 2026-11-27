@@ -136,6 +136,14 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
     return widget.rootId == null ? label : label.replaceFirst('My team', 'Team').replaceFirst('Only me', 'Only this person');
   }
 
+  /// The chip's few words; the list it opens names each choice in full.
+  String get _shortLabel => switch (_scope) {
+        'sub' => 'All levels',
+        'me' => widget.rootId == null ? 'Only me' : 'Only them',
+        'all' => 'All',
+        _ => widget.rootId == null ? 'My team' : 'Team',
+      };
+
   Future<void> _chooseScope() async {
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -236,13 +244,15 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
             if (root != null) ...[
               Align(
                 alignment: Alignment.centerRight,
-                child: OutlinedButton.icon(
-                  onPressed: _chooseScope,
-                  icon: const Icon(Icons.groups_rounded, size: 18),
+                // A small chip, as wide as its words, like the other filters.
+                child: ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.people_alt_rounded, size: 16, color: AppColors.primary),
                   label: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(_scopeLabel(_scope), style: const TextStyle(fontWeight: FontWeight.w800)),
-                    const Icon(Icons.arrow_drop_down_rounded),
+                    Text(_shortLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    const Icon(Icons.arrow_drop_down_rounded, size: 18),
                   ]),
+                  onPressed: _chooseScope,
                 ),
               ),
               const SizedBox(height: 8),
