@@ -47,7 +47,8 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   String _status = 'all';
   String _find = '';
   final Set<String> _collapsed = {};
-  _View _view = _View.list;
+  // Every report opens as a table; the other views are in the menu at the top.
+  _View _view = _View.table;
   Map<String, dynamic>? _data;
   String? _error;
   bool _loading = true;
@@ -435,7 +436,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     final allRows = ((data?['rows'] as List?) ?? []).cast<Map<String, dynamic>>();
     if ((_view == _View.map && !reportHasPlaces(allRows)) ||
         (_view == _View.calendar && columns.isNotEmpty && !reportHasDates(columns))) {
-      _view = _View.list;
+      _view = _View.table;
     }
     final rows = _filtered(columns, allRows);
     final filtering = _status != 'all' || _find.trim().isNotEmpty;
