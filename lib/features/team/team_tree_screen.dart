@@ -9,7 +9,10 @@ import '../reports/summary_drill.dart';
 import '../../widgets/skeleton.dart';
 
 /// The team by level: the people under a head, their figures, and a way down.
-/// Tap a person to see who is under them; "Expand all" opens every level at once.
+///
+/// The filter says whose figures are counted and listed: the head's direct team (the default), that team with
+/// everybody under it, the head alone, or all of them. Each row carries that person's own figures; tap a person to
+/// see who is under them.
 class TeamTreeScreen extends StatefulWidget {
   const TeamTreeScreen({super.key, this.rootId, this.rootName});
 
@@ -23,7 +26,8 @@ class TeamTreeScreen extends StatefulWidget {
 class _TeamTreeScreenState extends State<TeamTreeScreen> {
   Map<String, dynamic>? _data;
   bool _loading = true;
-  bool _expandAll = false;
+  /// 'team' (direct, the default), 'sub' (direct and everybody under them), 'me', 'all'.
+  String _scope = 'team';
   String? _error;
   String _period = 'month';
   DateTimeRange? _custom;
@@ -55,7 +59,8 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
         if (widget.rootId != null) 'root': widget.rootId,
         'start': fmtDate(_range.start),
         'end': fmtDate(_range.end),
-        if (_expandAll) 'expand': 1,
+        // Every level at once, so changing the filter needs no new request.
+        'expand': 1,
       }) as Map<String, dynamic>;
       if (mounted) setState(() => _data = data);
     } catch (e) {
@@ -110,13 +115,30 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
     return out;
   }
 
+  /// The people the filter counts and lists, as (person, depth).
+  List<(Map<String, dynamic>, int)> _people(Map<String, dynamic> root) => switch (_scope) {
+        'me' => [(root, 0)],
+        'sub' => _flatten(root, 0),
+        'all' => [(root, 0), ..._flatten(root, 1)],
+        _ => [for (final child in ((root['children'] as List?) ?? []).cast<Map<String, dynamic>>()) (child, 0)],
+      };
+
+  String _heading(String name) => switch (_scope) {
+        'me' => name,
+        'sub' => 'Team of $name and their teams',
+        'all' => '$name and everyone under',
+        _ => 'Directly under $name',
+      };
+
   @override
   Widget build(BuildContext context) {
     final root = (_data?['root'] as Map?)?.cast<String, dynamic>();
     final path = ((_data?['path'] as List?) ?? []).cast<Map<String, dynamic>>();
     final needle = _find.trim().toLowerCase();
-    var rows = root == null ? <(Map<String, dynamic>, int)>[] : _flatten(root, 0);
-    if (needle.isNotEmpty) {
+    final people = root == null ? <(Map<String, dynamic>, int)>[] : _people(root);
+    final searchable = _scope == 'sub' || _scope == 'all';
+    var rows = people;
+    if (searchable && needle.isNotEmpty) {
       rows = rows
           .where((r) => '${r.$1['name']} ${r.$1['code'] ?? ''} ${r.$1['job'] ?? ''}'.toLowerCase().contains(needle))
           .toList();
@@ -179,35 +201,42 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
               const Padding(padding: EdgeInsets.all(40), child: const LoadingView()),
             if (_error != null && root == null) ErrorView(message: _error!, onRetry: _load),
             if (root != null) ...[
-              _headCard(root),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _expandAll ? 'Everyone under ${root['name']}' : 'Directly under ${root['name']}',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final (key, label) in [
+                    ('team', 'My team'),
+                    ('sub', 'My team + their teams'),
+                    ('me', 'Only me'),
+                    ('all', 'All'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(widget.rootId == null ? label : label.replaceFirst('My team', 'Team').replaceFirst('Only me', 'Only this person')),
+                        selected: _scope == key,
+                        onSelected: (_) => setState(() => _scope = key),
+                      ),
                     ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      setState(() => _expandAll = !_expandAll);
-                      _load();
-                    },
-                    icon: Icon(_expandAll ? Icons.unfold_less_rounded : Icons.unfold_more_rounded),
-                    label: Text(_expandAll ? 'Collapse' : 'Expand all'),
-                  ),
-                ],
+                ]),
               ),
-              if (_expandAll)
-                TextField(
-                  onChanged: (v) => setState(() => _find = v),
-                  decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search_rounded), hintText: 'Search name, code or role', isDense: true),
+              const SizedBox(height: 8),
+              _headCard(root, [for (final row in people) row.$1]),
+              const SizedBox(height: 12),
+              Text(_heading('${root['name']}'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              if (searchable)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: TextFormField(
+                    initialValue: _find,
+                    onChanged: (v) => setState(() => _find = v),
+                    decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search_rounded), hintText: 'Search name, code or role', isDense: true),
+                  ),
                 ),
               if (rows.isEmpty)
                 const EmptyView(icon: Icons.groups_rounded, text: 'Nobody reports here yet'),
-              for (final (person, depth) in rows) _personCard(person, _expandAll ? depth : 0),
+              for (final (person, depth) in rows) _personCard(person, depth, isRoot: person['id'] == root['id']),
             ],
           ],
         ),
@@ -215,7 +244,9 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
     );
   }
 
-  Widget _headCard(Map<String, dynamic> p) {
+  /// The head's name, with the figures of the people the filter counts.
+  Widget _headCard(Map<String, dynamic> p, List<Map<String, dynamic>> counted) {
+    num total(String key) => counted.fold<num>(0, (sum, person) => sum + ((person[key] as num?) ?? 0));
     Widget tile(String value, String label, IconData icon) => Expanded(
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -256,13 +287,13 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
           ]),
           const SizedBox(height: 14),
           Row(children: [
-            tile('${p['team_count']}', 'Team', Icons.groups_rounded),
-            tile('${p['punched_in_count']}', 'Working', Icons.directions_walk_rounded),
-            tile('${p['team_visits']}', 'Visits', Icons.storefront_rounded),
+            tile('${counted.length}', _scope == 'me' || _scope == 'all' ? 'People' : 'Team', Icons.groups_rounded),
+            tile('${counted.where((x) => x['punched_in'] == true).length}', 'Working', Icons.directions_walk_rounded),
+            tile('${total('visits')}', 'Visits', Icons.storefront_rounded),
           ]),
           const SizedBox(height: 8),
           Row(children: [
-            tile('${fmtQty((p['team_bottles'] as num?) ?? 0)}', 'No. of bottles sold', Icons.local_drink_rounded),
+            tile(fmtQty(total('bottles')), 'No. of bottles sold', Icons.local_drink_rounded),
             tile(fmtMoney((p['team_overdue'] as num?) ?? 0, _currency), 'Overdue', Icons.receipt_long_rounded),
           ]),
           if (widget.rootId != null) ...[
@@ -281,10 +312,11 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
     );
   }
 
-  Widget _personCard(Map<String, dynamic> p, int depth) {
-    final hasTeam = (p['direct_count'] as num? ?? 0) > 0;
-    final bottles = ((hasTeam ? p['team_bottles'] : p['bottles']) as num?) ?? 0;
-    final visits = (hasTeam ? p['team_visits'] : p['visits']) ?? 0;
+  Widget _personCard(Map<String, dynamic> p, int depth, {bool isRoot = false}) {
+    // The head's own row has nowhere further down to go.
+    final hasTeam = !isRoot && (p['direct_count'] as num? ?? 0) > 0;
+    final bottles = (p['bottles'] as num?) ?? 0;
+    final visits = p['visits'] ?? 0;
     Widget pill(IconData icon, String text, Color c) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: c.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
