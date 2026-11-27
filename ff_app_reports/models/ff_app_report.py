@@ -39,7 +39,8 @@ class FfAppReport(models.AbstractModel):
         demands = ('Demands', 'Demands taken from outlets', 'shopping_basket', 'ff.demand', [
             col('date', 'Date', DATE), col('employee', 'Employee'), col('number', 'Number'),
             col('customer', 'Outlet'), col('distributor', 'Distributor'), col('visit_type', 'Type', STATUS),
-            col('units', 'Units', NUMBER, True), col('amount', 'Value', MONEY, True),
+            col('units', 'Units', NUMBER, True), col('free', 'Free', NUMBER, True),
+            col('amount', 'Value', MONEY, True),
             col('status', 'Status', STATUS)], self._demands)
         defs = {
             'attendance': ('Attendance', 'Punch in / out and hours worked per day', 'fingerprint', 'hr.attendance', [
@@ -255,12 +256,20 @@ class FfAppReport(models.AbstractModel):
         low, high = self._utc_bounds(start, end)
         demands = self.env['ff.demand'].sudo().search(
             [('employee_id', 'in', employees.ids), ('date', '>=', low), ('date', '<', high)], order='date desc')
+
+        def units(demand, free):
+            """Bottles sold (or given free), counted as My Team and the Employee report count them: onsite and
+            offsite alike, nothing from a cancelled demand, free goods apart from what was sold."""
+            if demand.state == 'cancelled':
+                return 0.0
+            return sum(line.quantity for line in demand.line_ids if bool(getattr(line, 'is_foc', False)) == free)
+
         return [{
             'date': self._local(demand.employee_id, demand.date).date().isoformat(),
             'employee': demand.employee_id.name, 'number': demand.name,
             'customer': demand.partner_id.display_name, 'distributor': demand.distributor_id.display_name or '',
             'visit_type': 'Onsite' if (demand.visit_id and demand.visit_id.visit_type == 'onsite') else 'Offsite',
-            'units': demand.quantity_total,
+            'units': units(demand, False), 'free': units(demand, True),
             'amount': 0.0 if demand.state == 'cancelled' else demand.amount_total,
             'status': self._label(demand, 'state'),
             '_lat': demand.partner_id.partner_latitude or None, '_lng': demand.partner_id.partner_longitude or None,
