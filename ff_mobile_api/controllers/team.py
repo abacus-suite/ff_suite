@@ -160,6 +160,16 @@ class FieldForceTeamApi(http.Controller):
             return row
 
         data = node(top, bool(expand))
+        # The head card is about the team: the figures of the manager it is headed by are left out of it.
+        team = under(top) - top
+        if team:
+            data.update({
+                'team_visits': sum(value(visits, p.id, 0) for p in team),
+                'team_bottles': int(round(sum(bottles.get(p.id, 0) for p in team))),
+                'team_sales': round(sum(value(sales, p.id, 1) for p in team), 2),
+                'team_collections': round(sum(value(collections, p.id, 1) for p in team), 2),
+                'punched_in_count': sum(1 for p in team if statuses.get(p.id) and statuses[p.id].punched_in),
+            })
         # The money overdue from the customers this person can see (the head card of the screen).
         from .receivables import overdue_block
         data['team_overdue'] = overdue_block(top)['total']
