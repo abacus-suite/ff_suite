@@ -563,7 +563,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: RefreshIndicator(
           onRefresh: _load,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            // Room for the bottom bar and its + button, which sit over the page: the last card scrolls clear of them.
+            padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96),
+            physics: const AlwaysScrollableScrollPhysics(),
             // One gap everywhere: each card only draws itself.
             children: [
               HomeHeader(
