@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../core/format.dart';
 import '../../core/geo.dart';
 import '../../core/services.dart';
 import '../../core/theme.dart';
@@ -92,6 +93,12 @@ class _RecommendationsCardState extends State<RecommendationsCard> {
 
   void _open(Map<String, dynamic> client) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientDetailScreen(clientId: client['id'] as int)));
+  }
+
+  /// The address and the beat of a stop. The beat arrives as its name or as ``{id, name}``.
+  String _where(Map<String, dynamic> c) {
+    final route = c['route'];
+    return [asText(c['address']), asText(route is Map ? route['name'] : route)].whereType<String>().join(' - ');
   }
 
   String _km(num? value) => value == null ? '' : '${value.toStringAsFixed(value < 10 ? 1 : 0)} km';
@@ -287,7 +294,7 @@ class _RecommendationsCardState extends State<RecommendationsCard> {
                 const SizedBox(width: 3),
                 Expanded(
                   child: Text(
-                    [if (c['address'] != null) c['address'], if (c['route'] != null) c['route']].join(' - '),
+                    _where(c),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: AppColors.muted),
@@ -361,7 +368,7 @@ class _RecommendationsCardState extends State<RecommendationsCard> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  Text([if (c['address'] != null) c['address'], if (c['route'] != null) c['route']].join(' - '),
+                  Text(_where(c),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),

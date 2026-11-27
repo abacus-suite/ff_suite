@@ -484,6 +484,13 @@ class _HomeScreenState extends State<HomeScreen> {
           .where((c) => c['visit_status'] == 'done' || c['plan_status'] == 'visited')
           .length;
 
+  /// What the Planned card and the Daily Target count: today's outlets, and the tasks of the day (the manager's
+  /// among them).
+  int get _dayPlanned => _plannedClients.length + _unplannedTasksTotal + _managerTasksCount;
+
+  /// What the Visited card and the Daily Target count as done: outlets visited, and tasks done at the customer.
+  int get _dayVisited => _doneVisits + _unplannedTasksOnsite + _managerTasksOnsite;
+
   Future<void> _push(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     _load();
@@ -508,8 +515,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _todaySummary(),
       if (_day?['punched_in'] == true && profile.feature('visits'))
         RecommendationsCard(
-          done: _doneVisits,
-          target: _plannedVisits,
+          done: _dayVisited,
+          target: _dayPlanned,
           fallbackClients: _plannedClients
               .where((c) => c['visit_status'] != 'done' && c['plan_status'] != 'visited')
               .toList(),
@@ -678,7 +685,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _hero(Profile profile) {
     final punchedIn = _day?['punched_in'] == true;
     final current = _day?['current'] as Map<String, dynamic>?;
-    final planned = _plannedVisits;
+    final planned = _dayPlanned;
     final punches = ((_day?['punch_count'] as num?) ?? 0).toInt();
     return CheckInHero(
       punchedIn: punchedIn,
@@ -1018,8 +1025,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final onsiteTasks = _unplannedTasksOnsite + _managerTasksOnsite;
     final managerTasks = _managerTasksCount;
     final totalTasks = totalPlannedTasks + managerTasks;
-    final totalPlanned = clients.length + totalTasks;
-    final totalVisited = visited + onsiteTasks;
+    final totalPlanned = _dayPlanned;
+    final totalVisited = _dayVisited;
     double share(int value) => totalPlanned == 0 ? 0 : value / totalPlanned;
     return Card(
       child: Padding(
