@@ -67,9 +67,12 @@ class _MemberPickerState extends State<MemberPicker> {
         builder: (context, controller) => ListView(
           controller: controller,
           children: [
-            _option(sheet, 'me', Icons.person_rounded, 'Only me'),
-            _option(sheet, 'team', Icons.groups_rounded, 'Me and my whole team'),
-            const Divider(),
+            // Where "All" has a chip of its own, this list offers the people only.
+            if (widget.idleLabel == null) ...[
+              _option(sheet, 'me', Icons.person_rounded, 'Only me'),
+              _option(sheet, 'team', Icons.groups_rounded, 'Me and my whole team'),
+              const Divider(),
+            ],
             for (final m in _members)
               _option(sheet, '${m['id']}', Icons.person_outline_rounded, '${m['name']}',
                   subtitle: (m['team'] as Map?)?['name'] as String?),

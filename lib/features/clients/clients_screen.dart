@@ -500,7 +500,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: [
-        for (final (value, label) in const [('team', 'All'), ('me', 'Me'), ('myteam', 'My Team')])
+        for (final (value, label) in const [('team', 'All')])
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
