@@ -31,11 +31,9 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
   bool _isNew = false;
   int? _to;
   int? _from;
-  List<Map<String, dynamic>>? _beats;
-  bool _loadingBeats = false;
-  String? _beatsError;
+  List<Map<String, dynamic>> _beats = [];
 
-  /// The beats ticked: one or several.
+  /// The beats ticked on the beat list screen: one or several.
   final Set<int> _picked = {};
 
   bool _multiple = false;
@@ -62,33 +60,32 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
     });
   }
 
-  Future<void> _loadBeats(int from) async {
-    setState(() {
-      _from = from;
-      _picked.clear();
-      _beats = null;
-      _beatsError = null;
-      _loadingBeats = true;
-    });
-    try {
-      final list = (await Services.api.get('/api/v1/route-plan/routes', query: {'member': '$from'}) as List)
-          .whereType<Map>()
-          .map((m) => m.cast<String, dynamic>())
-          .toList();
-      if (mounted && _from == from) setState(() => _beats = list);
-    } catch (e) {
-      if (mounted && _from == from) setState(() => _beatsError = e.toString());
-    } finally {
-      if (mounted && _from == from) setState(() => _loadingBeats = false);
+  /// "Beat from" chosen: its beats open on a screen of their own, and come back ticked.
+  Future<void> _chooseBeats(int from) async {
+    if (_from != from) {
+      setState(() {
+        _from = from;
+        _beats = [];
+        _picked.clear();
+      });
     }
+    final result = await Navigator.of(context).push<(List<Map<String, dynamic>>, Set<int>)>(MaterialPageRoute(
+        builder: (_) => _BeatListScreen(from: from, fromName: _nameOf(from), picked: _picked)));
+    if (result == null || !mounted) return;
+    setState(() {
+      _beats = result.$1;
+      _picked
+        ..clear()
+        ..addAll(result.$2);
+    });
   }
 
   String _nameOf(int? id) => '${_members.where((m) => m['id'] == id).firstOrNull?['name'] ?? ''}';
 
-  Map<String, dynamic>? _beat(int id) => (_beats ?? const []).where((b) => b['id'] == id).firstOrNull;
+  Map<String, dynamic>? _beat(int id) => _beats.where((b) => b['id'] == id).firstOrNull;
 
   /// The last day a one-time beat can be given for; null for a recurring beat.
-  DateTime? _expiryOf(Map<String, dynamic>? beat) => DateTime.tryParse('${beat?['expires'] ?? ''}');
+  DateTime? _expiryOf(Map<String, dynamic>? beat) => _expiry(beat);
 
   /// The latest day any ticked beat can still take: null when one of them goes on without an end.
   DateTime? get _lastAllowed {
@@ -247,102 +244,6 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
         ),
       );
 
-  /// One beat in full: code and name, outlets, territory and areas, and how it is scheduled.
-  Widget _beatCard(Map<String, dynamic> b) {
-    final id = b['id'] as int;
-    final on = _picked.contains(id);
-    final waiting = b['approval_state'] == 'pending';
-    final oneTime = b['schedule'] == 'one_time';
-    final expiry = _expiryOf(b);
-    final territory = asText((b['territory'] as Map?)?['name']) ?? asText(b['city']);
-    final areas = [for (final a in (b['areas'] as List?) ?? const []) '${(a as Map)['name']}'].join(', ');
-    final weekdays = [
-      for (final d in (b['weekdays'] as List?) ?? const [])
-        if (d is num && d >= 0 && d < 7) _weekdayNames[d.toInt()]
-    ].join(', ');
-    final todayText = fmtDate(_today);
-    final planned = [
-      for (final d in (b['plan_dates'] as List?) ?? const [])
-        if ('$d'.compareTo(todayText) >= 0) DateTime.tryParse('$d')
-    ].whereType<DateTime>().toList()
-      ..sort();
-
-    Widget line(IconData icon, String text) => Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(icon, size: 14, color: AppColors.muted),
-            const SizedBox(width: 6),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 12.5, color: AppColors.muted))),
-          ]),
-        );
-
-    return Opacity(
-      opacity: waiting ? 0.55 : 1,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        child: Material(
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: on ? AppColors.primary : AppColors.border, width: on ? 1.6 : 1)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: waiting
-                ? null
-                : () => setState(() {
-                      if (!_picked.remove(id)) _picked.add(id);
-                    }),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-                    color: on ? AppColors.primary : AppColors.muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(
-                        child: Text([asText(b['code']), asText(b['name'])].whereType<String>().join(' · '),
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                            color: oneTime ? const Color(0xFFFEF3C7) : const Color(0xFFDBEAFE),
-                            borderRadius: BorderRadius.circular(12)),
-                        child: Text(oneTime ? 'One-time' : 'Recurring',
-                            style: TextStyle(
-                                color: oneTime ? const Color(0xFFB45309) : const Color(0xFF1D4ED8),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800)),
-                      ),
-                    ]),
-                    line(Icons.storefront_rounded, '${b['customer_count'] ?? 0} outlets'),
-                    if (territory != null) line(Icons.map_rounded, 'Territory: $territory'),
-                    if (areas.isNotEmpty) line(Icons.place_rounded, 'Areas: $areas'),
-                    if (oneTime)
-                      line(Icons.event_busy_rounded,
-                          expiry == null ? 'No expiry date' : 'Expires on ${_day(expiry)}')
-                    else ...[
-                      line(Icons.repeat_rounded, weekdays.isEmpty ? 'No fixed weekdays' : 'Repeats every $weekdays'),
-                      if (planned.isNotEmpty)
-                        line(
-                            Icons.calendar_month_rounded,
-                            'Planned: ${planned.take(6).map(_day).join(', ')}'
-                            '${planned.length > 6 ? ' +${planned.length - 6} more' : ''}'),
-                    ],
-                    if (waiting) line(Icons.hourglass_top_rounded, 'Waiting for approval'),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   List<Widget> _dayChoice() {
     final dates = _dates;
     final lastAllowed = _lastAllowed;
@@ -477,18 +378,238 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
           )
         else ...[
           const SizedBox(height: 12),
-          _member('Beat from *', Icons.groups_rounded, _from, _loadBeats),
+          _member('Beat from *', Icons.groups_rounded, _from, _chooseBeats),
           if (_from != null) ...[
-            _heading('Beats of ${_nameOf(_from)} · choose one or more'),
-            if (_loadingBeats) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
-            if (_beatsError != null) Text(_beatsError!, style: const TextStyle(color: AppColors.danger)),
-            if (_beats != null && _beats!.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('No beats for this employee.', style: TextStyle(color: AppColors.muted))),
-            for (final b in _beats ?? const <Map<String, dynamic>>[]) _beatCard(b),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _chooseBeats(_from!),
+              icon: const Icon(Icons.route_rounded),
+              label: Text(_picked.isEmpty ? 'Choose beats' : 'Change beats'),
+            ),
+            if (_picked.isNotEmpty) _heading('Selected beats (${_picked.length})'),
+            for (final id in _picked)
+              if (_beat(id) != null) _BeatCard(beat: _beat(id)!, on: true, onTap: () => _chooseBeats(_from!)),
           ],
           if (_picked.isNotEmpty) ..._dayChoice(),
+        ],
+      ]),
+    );
+  }
+}
+
+/// The last day a one-time beat can be given for; null for a recurring beat.
+DateTime? _expiry(Map<String, dynamic>? beat) => DateTime.tryParse('${beat?['expires'] ?? ''}');
+
+/// One beat in full: code and name, outlets, territory and areas, and how it is scheduled.
+class _BeatCard extends StatelessWidget {
+  const _BeatCard({required this.beat, required this.on, required this.onTap});
+
+  final Map<String, dynamic> beat;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = beat;
+    final waiting = b['approval_state'] == 'pending';
+    final oneTime = b['schedule'] == 'one_time';
+    final expiry = _expiry(b);
+    final territory = asText((b['territory'] as Map?)?['name']) ?? asText(b['city']);
+    final areas = [for (final a in (b['areas'] as List?) ?? const []) '${(a as Map)['name']}'].join(', ');
+    final weekdays = [
+      for (final d in (b['weekdays'] as List?) ?? const [])
+        if (d is num && d >= 0 && d < 7) _weekdayNames[d.toInt()]
+    ].join(', ');
+    final todayText = fmtDate(DateTime.now());
+    final planned = [
+      for (final d in (b['plan_dates'] as List?) ?? const [])
+        if ('$d'.compareTo(todayText) >= 0) DateTime.tryParse('$d')
+    ].whereType<DateTime>().toList()
+      ..sort();
+
+    Widget line(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 14, color: AppColors.muted),
+            const SizedBox(width: 6),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 12.5, color: AppColors.muted))),
+          ]),
+        );
+
+    return Opacity(
+      opacity: waiting ? 0.55 : 1,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: on ? AppColors.primary : AppColors.border, width: on ? 1.6 : 1)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: waiting ? null : onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                    color: on ? AppColors.primary : AppColors.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(
+                        child: Text([asText(b['code']), asText(b['name'])].whereType<String>().join(' · '),
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                            color: oneTime ? const Color(0xFFFEF3C7) : const Color(0xFFDBEAFE),
+                            borderRadius: BorderRadius.circular(12)),
+                        child: Text(oneTime ? 'One-time' : 'Recurring',
+                            style: TextStyle(
+                                color: oneTime ? const Color(0xFFB45309) : const Color(0xFF1D4ED8),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ]),
+                    line(Icons.storefront_rounded, '${b['customer_count'] ?? 0} outlets'),
+                    if (territory != null) line(Icons.map_rounded, 'Territory: $territory'),
+                    if (areas.isNotEmpty) line(Icons.place_rounded, 'Areas: $areas'),
+                    if (oneTime)
+                      line(Icons.event_busy_rounded,
+                          expiry == null ? 'No expiry date' : 'Expires on ${_day(expiry)}')
+                    else ...[
+                      line(Icons.repeat_rounded, weekdays.isEmpty ? 'No fixed weekdays' : 'Repeats every $weekdays'),
+                      if (planned.isNotEmpty)
+                        line(
+                            Icons.calendar_month_rounded,
+                            'Planned: ${planned.take(6).map(_day).join(', ')}'
+                            '${planned.length > 6 ? ' +${planned.length - 6} more' : ''}'),
+                    ],
+                    if (waiting) line(Icons.hourglass_top_rounded, 'Waiting for approval'),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The beats of one employee, with a search box; tick one or more and go back to choose the dates.
+class _BeatListScreen extends StatefulWidget {
+  const _BeatListScreen({required this.from, required this.fromName, required this.picked});
+
+  final int from;
+  final String fromName;
+  final Set<int> picked;
+
+  @override
+  State<_BeatListScreen> createState() => _BeatListScreenState();
+}
+
+class _BeatListScreenState extends State<_BeatListScreen> {
+  List<Map<String, dynamic>>? _beats;
+  String? _error;
+  String _search = '';
+  late final Set<int> _picked = Set.of(widget.picked);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final list = (await Services.api.get('/api/v1/route-plan/routes', query: {'member': '${widget.from}'}) as List)
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _beats = list;
+        _picked.retainAll({for (final b in list) b['id']});
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final needle = _search.trim().toLowerCase();
+    final shown = [
+      for (final b in _beats ?? const <Map<String, dynamic>>[])
+        if (needle.isEmpty ||
+            [
+              b['code'],
+              b['name'],
+              (b['territory'] as Map?)?['name'],
+              for (final a in (b['areas'] as List?) ?? const []) (a as Map)['name'],
+            ].join(' ').toLowerCase().contains(needle))
+          b
+    ];
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Beats of ${widget.fromName}',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+          const Text('Choose one or more',
+              style: TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: GradientButton(
+            label: _picked.isEmpty
+                ? 'Select a beat'
+                : 'Next: choose dates (${_picked.length} beat${_picked.length == 1 ? '' : 's'})',
+            icon: Icons.arrow_forward_rounded,
+            onPressed: _picked.isEmpty ? null : () => Navigator.of(context).pop((_beats!, _picked)),
+          ),
+        ),
+      ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+        if (_beats == null && _error == null)
+          const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
+        if (_error != null) ...[
+          Text(_error!, style: const TextStyle(color: AppColors.danger)),
+          TextButton(onPressed: _load, child: const Text('Try again')),
+        ],
+        if (_beats != null) ...[
+          TextField(
+            decoration: InputDecoration(
+              hintText: 'Search beat, territory or area',
+              prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onChanged: (v) => setState(() => _search = v),
+          ),
+          const SizedBox(height: 10),
+          if (shown.isEmpty)
+            Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_beats!.isEmpty ? 'No beats for this employee.' : 'No beat matches.',
+                    style: const TextStyle(color: AppColors.muted))),
+          for (final b in shown)
+            _BeatCard(
+              beat: b,
+              on: _picked.contains(b['id']),
+              onTap: () => setState(() {
+                final id = b['id'] as int;
+                if (!_picked.remove(id)) _picked.add(id);
+              }),
+            ),
         ],
       ]),
     );
