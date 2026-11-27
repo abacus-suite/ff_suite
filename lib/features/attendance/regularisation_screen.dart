@@ -16,6 +16,7 @@ const reasons = <String, String>{
 
 const _stateColors = <String, Color>{
   'submitted': Colors.blue,
+  'hr': Colors.orange,
   'approved': Colors.green,
   'rejected': Colors.red,
   'draft': Colors.grey,
@@ -89,7 +90,7 @@ class _RegularisationScreenState extends State<RegularisationScreen> {
                           '${item["which"] == "in" ? "Punch-in corrected to ${fmtTime(item["check_in"])}" : item["which"] == "out" ? "Punch-out corrected to ${fmtTime(item["check_out"])}" : "In ${fmtTime(item["check_in"])} · Out ${fmtTime(item["check_out"])}"}${item["note"] != null ? "\n${item["note"]}" : ""}',
                         ),
                         trailing: Chip(
-                          label: Text('${item['state']}'.toUpperCase(), style: const TextStyle(fontSize: 11)),
+                          label: Text(item['state'] == 'hr' ? 'WAITING FOR HR' : '${item['state']}'.toUpperCase(), style: const TextStyle(fontSize: 11)),
                           backgroundColor: (_stateColors[item['state']] ?? Colors.grey).withValues(alpha: 0.15),
                         ),
                       ),
