@@ -11,8 +11,8 @@ import '../../widgets/skeleton.dart';
 /// The team by level: the people under a head, their figures, and a way down.
 ///
 /// The filter says whose figures are counted and listed: the head's direct team (the default), that team with
-/// everybody under it, the head alone, or all of them. Each row carries that person's own figures; tap a person to
-/// see who is under them.
+/// everybody under it, the head alone, or all of them. A row carries that person's own figures, and where the teams
+/// are counted in, a person with a team shows theirs and the team's together. Tap a person to see who is under them.
 class TeamTreeScreen extends StatefulWidget {
   const TeamTreeScreen({super.key, this.rootId, this.rootName});
 
@@ -350,8 +350,11 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
   Widget _personCard(Map<String, dynamic> p, int depth, {bool isRoot = false}) {
     // The head's own row has nowhere further down to go.
     final hasTeam = !isRoot && (p['direct_count'] as num? ?? 0) > 0;
-    final bottles = (p['bottles'] as num?) ?? 0;
-    final visits = p['visits'] ?? 0;
+    // With the teams under them counted in, somebody who has a team shows their own and their whole team's figures
+    // together; otherwise the row is the person's own.
+    final withTeam = hasTeam && (_scope == 'sub' || _scope == 'all');
+    final bottles = ((withTeam ? p['team_bottles'] : p['bottles']) as num?) ?? 0;
+    final visits = (withTeam ? p['team_visits'] : p['visits']) ?? 0;
     Widget pill(IconData icon, String text, Color c) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: c.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
@@ -387,6 +390,7 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
                     pill(Icons.storefront_rounded, '$visits visits', AppColors.purple),
                     pill(Icons.local_drink_rounded, '${fmtQty(bottles)} bottles', AppColors.primary),
                     if (hasTeam) pill(Icons.groups_rounded, '${p['direct_count']} direct', AppColors.success),
+                    if (withTeam) pill(Icons.functions_rounded, 'with team', AppColors.warning),
                   ]),
                 ]),
               ),
