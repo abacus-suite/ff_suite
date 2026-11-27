@@ -62,6 +62,13 @@ class FfExpenseRequest(models.Model):
                 record=self,
             )
 
+    def _ff_notify_owner(self, approved, note=''):
+        """With accounts still to pay, the approvals are not the end: the employee hears when it is paid."""
+        self.ensure_one()
+        if approved and self.sudo().state == 'requested':
+            return None
+        return super()._ff_notify_owner(approved, note)
+
     def _ff_pending_line(self):
         self.ensure_one()
         return self.approval_line_ids.sorted('sequence').filtered(lambda line: line.state == 'pending')[:1]

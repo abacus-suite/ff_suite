@@ -29,7 +29,7 @@ class FfLeaveCancel(models.Model):
     # ------------------------------------------------------------------ settings
     @api.model
     def _ff_needs_approval(self):
-        return self.env['ir.config_parameter'].sudo().get_param('ff_leaves.cancel_needs_approval') in ('True', '1', 'true')
+        return self.env['ir.config_parameter'].sudo().get_param('ff_leaves.cancel_wants_approval') in ('True', '1', 'true')
 
     @api.model
     def _ff_levels(self):
@@ -121,6 +121,7 @@ class FfLeaveCancel(models.Model):
             rec = self.sudo().create({'leave_id': leave.id, 'reason': reason, 'state': 'done',
                                       'levels': '1', 'decided_at': fields.Datetime.now()})
             rec._ff_cancel_leave()
+            rec._ff_notify_review()
             return rec
         rec = self.sudo().create({'leave_id': leave.id, 'reason': reason, 'levels': self._ff_levels()})
         approvers = employee.sudo()._ff_approvers_for('leave_cancel')
@@ -158,8 +159,6 @@ class FfLeaveCancel(models.Model):
         user = approver.sudo().user_id
         if not approve:
             rec.write({'state': 'rejected', 'decided_at': fields.Datetime.now()})
-            rec._ff_tell_employee(self.env._('Your request to cancel the leave of %(date)s was not approved.',
-                                             date=rec.leave_id.request_date_from))
             return rec
         if rec.state == 'manager':
             rec.manager_user_id = user.id or False
@@ -182,8 +181,6 @@ class FfLeaveCancel(models.Model):
         self.ensure_one()
         self.write({'state': 'done', 'decided_at': fields.Datetime.now()})
         self._ff_cancel_leave()
-        self._ff_tell_employee(self.env._('Your leave of %(date)s was cancelled. You can work.',
-                                          date=self.leave_id.request_date_from))
 
     def _ff_cancel_leave(self):
         self.ensure_one()
@@ -203,11 +200,22 @@ class FfLeaveCancel(models.Model):
                             employee=self.employee_id.name, date=self.leave_id.request_date_from),
             kind='approval', employee=employee or None, user=user, record=self.leave_id)
 
-    def _ff_tell_employee(self, body):
-        if 'ff.notification' in self.env:
+    def _ff_notify_review(self):
+        """The manager and HR are told, to look at: there is nothing for them to approve."""
+        if 'ff.notification' not in self.env:
+            return
+        owner = self.employee_id.sudo()
+        people = owner._ff_approvers_for('leave_cancel')
+        hr_user = owner.leave_manager_id if 'leave_manager_id' in owner._fields else False
+        if hr_user and hr_user.employee_id:
+            people |= hr_user.employee_id
+        for person in people - owner:
             self.env['ff.notification'].sudo().ff_push(
-                title=self.env._('Leave Cancellation'), body=body, kind='decision',
-                employee=self.employee_id, record=self.leave_id)
+                title=self.env._('Leave Cancelled - for Review'),
+                body=self.env._('%(employee)s cancelled the approved leave of %(date)s.%(why)s',
+                                employee=owner.name, date=self.leave_id.request_date_from,
+                                why=(' ' + self.reason) if self.reason else ''),
+                kind='info', employee=person, record=self.leave_id)
 
     # ------------------------------------------------------------------ in Odoo
     def action_approve(self):

@@ -4,7 +4,7 @@
         <field name="name">ff.regularisation.list</field>
         <field name="model">ff.regularisation</field>
         <field name="arch" type="xml">
-            <list decoration-info="state == 'submitted'" decoration-muted="state == 'rejected'">
+            <list decoration-info="state in ('submitted', 'hr')" decoration-muted="state == 'rejected'">
                 <field name="date"/>
                 <field name="employee_id"/>
                 <field name="manager_id" optional="show"/>
@@ -12,7 +12,7 @@
                 <field name="check_out"/>
                 <field name="reason"/>
                 <field name="state" widget="badge"
-                       decoration-info="state == 'submitted'"
+                       decoration-info="state in ('submitted', 'hr')"
                        decoration-success="state == 'approved'"
                        decoration-danger="state == 'rejected'"/>
             </list>
@@ -28,10 +28,13 @@
                     <button name="action_submit" type="object" string="Submit" class="btn-primary" invisible="state != 'draft'"/>
                     <button name="action_approve" type="object" string="Approve" class="btn-primary"
                             invisible="state != 'submitted'" groups="ff_base.group_ff_manager"/>
+                    <button name="action_approve" type="object" string="HR Approve" class="btn-primary"
+                            invisible="state != 'hr'"/>
                     <button name="action_reject" type="object" string="Reject"
                             invisible="state != 'submitted'" groups="ff_base.group_ff_manager"/>
+                    <button name="action_reject" type="object" string="HR Reject" invisible="state != 'hr'"/>
                     <button name="action_reset_draft" type="object" string="Reset to Draft" invisible="state != 'rejected'"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,hr,approved"/>
                 </header>
                 <sheet>
                     <group>
@@ -63,7 +66,7 @@
         <field name="arch" type="xml">
             <search>
                 <field name="employee_id"/>
-                <filter name="to_approve" string="To Approve" domain="[('state', '=', 'submitted')]"/>
+                <filter name="to_approve" string="To Approve" domain="[('state', 'in', ('submitted', 'hr'))]"/>
                 <filter name="approved" string="Approved" domain="[('state', '=', 'approved')]"/>
                 <filter name="rejected" string="Rejected" domain="[('state', '=', 'rejected')]"/>
                 <filter name="date" string="Date" date="date"/>

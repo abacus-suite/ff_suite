@@ -115,6 +115,13 @@ class TestFieldAttendance(TransactionCase):
             request.with_user(officer_user).action_approve()
 
         request.with_user(manager_user).action_approve()
+        # The manager's approval is the first of two; HR give the final one.
+        self.assertEqual(request.state, 'hr')
+        with self.assertRaises((AccessError, UserError)):
+            request.with_user(manager_user).action_approve()
+        hr_user = new_test_user(self.env, login='ff_test_hr',
+                                groups='base.group_user,ff_base.group_ff_admin')
+        request.with_user(hr_user).action_approve()
         self.assertEqual(request.state, 'approved')
         self.assertEqual(request.attendance_id.check_in, datetime(2026, 1, 8, 9, 0))
         self.assertEqual(request.attendance_id.ff_source, 'regularisation')

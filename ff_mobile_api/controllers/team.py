@@ -343,9 +343,15 @@ class FieldForceTeamApi(http.Controller):
 
     @api_route('/api/v1/approvals', methods=('GET',), manager=True)
     def approvals(self, employee, **kw):
-        regularisations = request.env['ff.regularisation'].sudo().search([
+        Regularisation = request.env['ff.regularisation'].sudo()
+        regularisations = Regularisation.search([
             ('employee_id', 'in', employee._ff_approval_scope('regularisation').ids), ('state', '=', 'submitted'),
         ])
+        # HR also see what a manager has approved and now waits for them.
+        if Regularisation._ff_is_hr(employee.sudo().user_id):
+            regularisations |= Regularisation.search([
+                ('state', '=', 'hr'), ('employee_id', '!=', employee.id),
+                ('employee_id.company_id', '=', employee.company_id.id)])
         clients = request.env['res.partner'].sudo().search([
             ('ff_is_client', '=', True), ('ff_approval_state', '=', 'pending'),
             ('ff_created_by_employee_id', 'in', employee._ff_approval_scope('onboarding').ids),
@@ -364,7 +370,8 @@ class FieldForceTeamApi(http.Controller):
         if decision not in ('approve', 'reject'):
             raise ApiError('decision must be "approve" or "reject".')
         record = request.env['ff.regularisation'].sudo().browse(record_id).exists()
-        if not record or record.employee_id not in employee._ff_approval_scope('regularisation'):
+        hr = bool(record) and record.state == 'hr' and record._ff_is_hr(employee.sudo().user_id)
+        if not record or not (hr or record.employee_id in employee._ff_approval_scope('regularisation')):
             raise ApiError('Request not found.', 404, 'not_found')
         record._ff_decide_as(employee, decision == 'approve')
         note_rejection(record, decision == 'approve', employee)

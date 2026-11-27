@@ -72,31 +72,57 @@ class FfDistributorNote(models.Model):
                 code = 'ff.distributor.note.%s' % vals.get('kind', 'credit')
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code(code) or '/'
         notes = super().create(vals_list)
-        # The office chooses once whether notes need a manager's approval or stand on their own.
-        if (self.env['ir.config_parameter'].sudo().get_param('ff_base.note_approval') or 'manual') == 'auto':
-            pending = notes.filtered(lambda n: n.state == 'pending')
-            pending.sudo().write({'state': 'approved', 'decided_at': fields.Datetime.now()})
-            for note in pending:
-                note.message_post(body=self.env._('Approved automatically.'))
-                note._ff_approved_effects()
-        notes.filtered(lambda n: n.state == 'pending')._ff_notify_manager()
+        notes._ff_settle_new()
         return notes
 
-    def _ff_notify_manager(self):
+    def _ff_settle_new(self):
+        """A note just raised (or sent again). By default nobody approves it: it goes on to the accounts team, who
+        review and post it, and the manager is told so as to review it. The setting can ask for approval instead."""
+        pending = self.filtered(lambda n: n.state == 'pending')
+        manual = self.env['ir.config_parameter'].sudo().get_param('ff_base.note_review') == 'manual'
+        # With nobody to credit there is nothing to create yet: such a note waits to be completed.
+        ready = self.browse() if manual else pending.filtered(lambda n: n.move_id or n.distributor_id or n.partner_id)
+        if ready:
+            ready.sudo().write({'state': 'approved', 'decided_at': fields.Datetime.now()})
+            for note in ready:
+                note.message_post(body=self.env._('Sent to the accounts team; the manager reviews it.'))
+                note._ff_approved_effects()
+            ready._ff_notify_manager(review=True)
+        (pending - ready)._ff_notify_manager()
+
+    def _ff_drop_stock_moves(self):
+        """The stock recorded in Dealer Hub for these notes, taken back (a note cancelled or moved elsewhere)."""
+        if 'l4e.dealer.stock.move' in self.env and self:
+            self.env['l4e.dealer.stock.move'].sudo().search([('reference', 'in', self.mapped('name'))]).unlink()
+
+    def ff_withdraw(self):
+        """The distributor turned the goods down: a note not yet posted is cancelled, with its draft credit note."""
+        for note in self.sudo().filtered(lambda n: n.state != 'rejected'):
+            move = note.move_id
+            if move and move.state == 'posted':
+                continue
+            if move and move.state == 'draft':
+                move.write({'ff_approval_state': 'rejected'})
+                move.button_cancel()
+            note._ff_drop_stock_moves()
+            note.write({'state': 'rejected'})
+            note.message_post(body=self.env._('The distributor rejected the demand: the note is cancelled.'))
+
+    def _ff_notify_manager(self, review=False):
         if 'ff.notification' not in self.env:
             return
         for note in self:
             manager = note.employee_id.parent_id
             if manager:
                 self.env['ff.notification'].sudo().ff_push(
-                    title=self.env._('Note to Approve'),
+                    title=self.env._('Note to Review') if review else self.env._('Note to Approve'),
                     body=self.env._('%(who)s raised %(kind)s note %(name)s (%(symbol)s%(amount).2f)',
                                     who=note.employee_id.name,
                                     kind=note.kind,
                                     name=note.name,
                                     symbol=note.currency_id.symbol or '₹',
                                     amount=note.amount),
-                    kind='approval',
+                    kind='info' if review else 'approval',
                     employee=manager,
                     record=note,
                 )
@@ -182,19 +208,14 @@ class FfDistributorNote(models.Model):
             move.write(vals)
             note.write({'distributor_id': distributor.id, 'state': 'pending', 'decided_by_id': False,
                         'decided_at': False})
-            note.message_post(body=self.env._('Sent to %s: the credit note is back in draft, waiting for the manager.',
+            note.message_post(body=self.env._('Sent to %s: the credit note is in their name, in draft.',
                                               distributor.display_name))
-            note._ff_notify_manager()
+            note._ff_drop_stock_moves()
+            note._ff_settle_new()
 
     def ff_sample_cancel(self):
         """The distributor rejected the demand: the draft credit note is cancelled with it."""
-        for note in self.sudo().filtered(lambda n: n.source == 'sample' and n.move_id and n.state != 'rejected'):
-            move = note.move_id
-            if move.state == 'draft':
-                move.write({'ff_approval_state': 'rejected'})
-                move.button_cancel()
-                note.write({'state': 'rejected'})
-                note.message_post(body=self.env._('The distributor rejected the demand: the credit note is cancelled.'))
+        self.filtered(lambda n: n.source == 'sample' and n.move_id.state == 'draft').ff_withdraw()
 
     @api.model
     def ff_raise(self, employee, kind, rows, *, distributor=None, partner=None, reason=None,
@@ -376,19 +397,6 @@ class FfDistributorNote(models.Model):
             for note in self.filtered(lambda n: n.move_id and n.move_id.state == 'draft' and n.move_id.ff_approval_state):
                 note.move_id.sudo().write({'ff_approval_state': 'rejected'})
                 note.move_id.sudo().button_cancel()
-        if 'ff.notification' in self.env:
-            for note in self:
-                if note.employee_id:
-                    self.env['ff.notification'].sudo().ff_push(
-                        title=self.env._('Note Approved') if state == 'approved' else self.env._('Note Rejected'),
-                        body=self.env._('%(kind)s note %(name)s was %(status)s.',
-                                        kind=note.kind.capitalize(),
-                                        name=note.name,
-                                        status=self.env._('approved') if state == 'approved' else self.env._('rejected')),
-                        kind='decision',
-                        employee=note.employee_id,
-                        record=note,
-                    )
 
 
 class FfDistributorNoteLine(models.Model):

@@ -102,7 +102,7 @@ class FieldForceAttendanceApi(http.Controller):
         pending = request.env['ff.regularisation'].sudo().search([
             ('employee_id', '=', employee.id),
             ('date', '=', day),
-            ('state', 'in', ('draft', 'submitted')),
+            ('state', 'in', ('draft', 'submitted', 'hr')),
         ], order='id desc')
         pending_list = [regularisation_data(p) for p in pending]
         return ok({
@@ -150,7 +150,7 @@ class FieldForceAttendanceApi(http.Controller):
         existing_domain = [
             ('employee_id', '=', employee.id),
             ('date', '=', day),
-            ('state', 'in', ('draft', 'submitted')),
+            ('state', 'in', ('draft', 'submitted', 'hr')),
         ]
         if which == 'in':
             existing_domain.append(('which', 'in', ('in', 'both')))

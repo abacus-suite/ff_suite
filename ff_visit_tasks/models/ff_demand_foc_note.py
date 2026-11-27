@@ -105,5 +105,5 @@ class FfDemandRequest(models.Model):
         result = super().ff_reject(note)
         self.env['ff.distributor.note'].sudo().search([
             ('demand_id', 'in', self.demand_ids.ids), ('kind', '=', 'debit'),
-            ('reason', 'like', PREFIX), ('state', '=', 'pending')]).write({'state': 'rejected'})
+            ('reason', 'like', PREFIX), ('state', '!=', 'rejected')]).ff_withdraw()
         return result

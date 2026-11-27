@@ -238,11 +238,10 @@ class ResPartner(models.Model):
         category = self.env['ff.contact.category'].sudo().browse(vals.get('ff_category_id')).exists()
         if not category or category not in self.env['ff.contact.category'].ff_for_employee(employee):
             raise ValidationError(self.env._('Choose a contact category you have access to.'))
-        # Supervisors, and categories without approval, are approved immediately.
-        auto_approve = employee.ff_access_scope != 'own' or not category.requires_approval
+        # A new outlet or lead is not approved by anybody: it can be used at once, and the manager reviews it.
         vals.update(
             ff_is_client=True,
-            ff_approval_state='approved' if auto_approve else 'pending',
+            ff_approval_state='approved',
             ff_created_by_employee_id=employee.id,
             ff_employee_ids=[(6, 0, list({employee.id, *extra_employee_ids}))],
         )
@@ -255,17 +254,12 @@ class ResPartner(models.Model):
             vals.setdefault('is_company', True)
         partner = self.sudo().create(vals)
         approvers = employee._ff_approvers_for('onboarding')
-        for manager_user in (approvers.user_id if not auto_approve else []):
-            try:
-                partner.activity_schedule('mail.mail_activity_data_todo', user_id=manager_user.id,
-                                          summary=self.env._('Approve new field contact'))
-            except Exception:
-                pass
-        if not auto_approve and approvers and 'ff.notification' in self.env:
+        approvers -= employee
+        if approvers and 'ff.notification' in self.env:
             self.env['ff.notification'].sudo().ff_push(
-                title=self.env._('New Outlet to Approve'),
-                body=self.env._('%(who)s onboarded %(outlet)s.', who=employee.name, outlet=partner.name),
-                kind='approval',
+                title=self.env._('New Outlet to Review'),
+                body=self.env._('%(who)s added %(outlet)s.', who=employee.name, outlet=partner.name),
+                kind='info',
                 employee=approvers,
                 record=partner,
             )
@@ -291,19 +285,6 @@ class ResPartner(models.Model):
     def _ff_decide(self, approve):
         self.sudo().write({'ff_approval_state': 'approved' if approve else 'rejected'})
         self.sudo().activity_ids.unlink()
-        if 'ff.notification' in self.env:
-            for partner in self:
-                who = partner.ff_created_by_employee_id
-                if who:
-                    self.env['ff.notification'].sudo().ff_push(
-                        title=self.env._('Client Approved') if approve else self.env._('Client Rejected'),
-                        body=self.env._('Contact %(name)s was %(status)s.',
-                                        name=partner.name,
-                                        status=self.env._('approved') if approve else self.env._('rejected')),
-                        kind='decision',
-                        employee=who,
-                        record=partner,
-                    )
 
     def action_ff_approve(self):
         self._ff_check_can_approve()

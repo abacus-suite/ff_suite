@@ -72,7 +72,7 @@ class FieldForceMyPendingApi(http.Controller):
 
         rows = [{'id': r.id, 'title': 'Attendance fix', 'subtitle': str(r.date), 'amount': None,
                  'date': to_iso(r.create_date), 'approver': approver}
-                for r in search('ff.regularisation', [('employee_id', '=', employee.id), ('state', '=', 'submitted')], limit=50)]
+                for r in search('ff.regularisation', [('employee_id', '=', employee.id), ('state', 'in', ('submitted', 'hr'))], limit=50)]
         add('regularisation', 'Attendance fixes', rows)
 
         rows = [{'id': c.id, 'title': c.name, 'subtitle': 'New contact · %s' % (c.ff_category_id.name or ''), 'amount': None,

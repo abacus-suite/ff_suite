@@ -53,7 +53,12 @@ class FieldForceApprovalsSummaryApi(http.Controller):
             'da': len(set(request.env['ff.da.claim'].sudo().search([
                 ('employee_id', 'in', ids), ('state', '=', 'submitted')]).mapped(
                     lambda c: (c.employee_id.id, c.week_start)))) if 'ff.da.claim' in env else 0,
-            'regularisation': count('ff.regularisation', [('employee_id', 'in', ids), ('state', '=', 'submitted')]),
+            # With the manager, and for HR also what the manager has passed on.
+            'regularisation': count('ff.regularisation', [('employee_id', 'in', ids), ('state', '=', 'submitted')]) + (
+                count('ff.regularisation', [('state', '=', 'hr'), ('employee_id', '!=', employee.id),
+                                            ('employee_id.company_id', '=', employee.company_id.id)])
+                if 'ff.regularisation' in env
+                and env['ff.regularisation']._ff_is_hr(employee.sudo().user_id) else 0),
             'beats': count('ff.beat', [('ff_approval_state', '=', 'pending'), ('ff_created_by_employee_id', 'in', ids)]),
         }
         return ok({'counts': counts, 'total': sum(counts.values())})

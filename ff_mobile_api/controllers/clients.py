@@ -908,7 +908,7 @@ class FieldForceClientsApi(http.Controller):
             'name': c.name,
             'type': _cat_type(c),
             'allow_orders': c.allow_orders,
-            'requires_approval': c.requires_approval,
+            'requires_approval': False,
         } for c in categories])
 
     @api_route('/api/v1/districts', methods=('GET',))

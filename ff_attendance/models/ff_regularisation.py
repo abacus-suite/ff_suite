@@ -33,6 +33,7 @@ class FfRegularisation(models.Model):
     state = fields.Selection([
         ('draft', 'Draft'),
         ('submitted', 'To Approve'),
+        ('hr', 'Waiting for HR'),
         ('approved', 'Approved'),
         ('rejected', 'Rejected'),
     ], default='draft', required=True, tracking=True)
@@ -80,6 +81,31 @@ class FfRegularisation(models.Model):
                     employee=manager_emp,
                     record=rec,
                 )
+            if not manager_emp:
+                # Nobody to ask first: HR decide.
+                rec._ff_to_hr()
+
+    # -- the second step: HR ---------------------------------------------
+    @api.model
+    def _ff_is_hr(self, user):
+        return bool(user and (user.has_group('hr_holidays.group_hr_holidays_user')
+                              or user.has_group('ff_base.group_ff_admin')))
+
+    def _ff_to_hr(self):
+        self.ensure_one()
+        self.sudo().write({'state': 'hr'})
+        self.sudo().activity_ids.unlink()
+        if 'ff.notification' not in self.env:
+            return
+        users = self.env['res.users'].sudo().search([('share', '=', False)]).filtered(
+            lambda u: self._ff_is_hr(u) and self.employee_id.company_id in u.company_ids
+            and u != self.employee_id.sudo().user_id)
+        for user in users:
+            self.env['ff.notification'].sudo().ff_push(
+                title=self.env._('Attendance Regularisation to Approve (HR)'),
+                body=self.env._('%(employee)s: the regularisation for %(date)s was approved by the manager.',
+                                employee=self.employee_id.name, date=self.date),
+                kind='approval', user=user, record=self)
 
     def _ff_check_approver(self):
         user = self.env.user
@@ -90,52 +116,65 @@ class FfRegularisation(models.Model):
             if not approver or not approver._ff_is_manager_of(rec.employee_id, 'regularisation'):
                 raise AccessError(self.env._("Only the employee's manager can decide on this request."))
 
-    def action_approve(self):
-        self._ff_check_approver()
+    def _ff_check_step(self):
+        """The manager decides a submitted request; HR decide one the manager approved."""
         for rec in self:
-            if rec.state != 'submitted':
-                raise UserError(self.env._('Only submitted requests can be approved.'))
-            rec._ff_apply()
-            rec.write({'state': 'approved', 'approver_id': self.env.uid, 'decided_at': fields.Datetime.now()})
-            rec.sudo().activity_ids.unlink()
+            if rec.state == 'submitted':
+                rec._ff_check_approver()
+            elif rec.state == 'hr':
+                if not self._ff_is_hr(self.env.user) or rec.employee_id.sudo().user_id == self.env.user \
+                        and not self.env.user.has_group('ff_base.group_ff_admin'):
+                    raise AccessError(self.env._('The manager approved this request; HR give the final approval.'))
+            else:
+                raise UserError(self.env._('Only requests waiting for an approval can be decided.'))
+
+    def _ff_finish(self, approve, user_id):
+        self.ensure_one()
+        if approve:
+            self._ff_apply()
+        self.write({'state': 'approved' if approve else 'rejected', 'approver_id': user_id,
+                    'decided_at': fields.Datetime.now()})
+        self.sudo().activity_ids.unlink()
+        if 'ff.notification' in self.env and self.employee_id:
+            self.env['ff.notification'].sudo().ff_push(
+                title=self.env._('Regularisation Approved') if approve else self.env._('Regularisation Rejected'),
+                body=self.env._('Your attendance regularisation for %(date)s was %(status)s.', date=self.date,
+                                status=self.env._('approved') if approve else self.env._('rejected')),
+                kind='decision', employee=self.employee_id, record=self)
+
+    def action_approve(self):
+        self._ff_check_step()
+        for rec in self:
+            if rec.state == 'submitted':
+                rec._ff_to_hr()
+            else:
+                rec._ff_finish(True, self.env.uid)
 
     def action_reject(self):
-        self._ff_check_approver()
+        self._ff_check_step()
         for rec in self:
-            if rec.state != 'submitted':
-                raise UserError(self.env._('Only submitted requests can be rejected.'))
-            rec.write({'state': 'rejected', 'approver_id': self.env.uid, 'decided_at': fields.Datetime.now()})
-            rec.sudo().activity_ids.unlink()
+            rec._ff_finish(False, self.env.uid)
 
     def _ff_decide_as(self, employee, approve):
         """Approve or reject from the mobile app on behalf of ``employee``."""
         self.ensure_one()
         rec = self.sudo()
-        if not employee._ff_is_manager_of(rec.employee_id, 'regularisation'):
-            raise AccessError(self.env._('This request is outside your data access.'))
-        if rec.state != 'submitted':
-            raise UserError(self.env._('Only submitted requests can be decided.'))
-        if approve:
-            rec._ff_apply()
-        rec.write({
-            'state': 'approved' if approve else 'rejected',
-            'approver_id': employee.user_id.id or False,
-            'decided_at': fields.Datetime.now(),
-        })
+        if rec.state == 'submitted':
+            if not employee._ff_is_manager_of(rec.employee_id, 'regularisation'):
+                raise AccessError(self.env._('This request is outside your data access.'))
+        elif rec.state == 'hr':
+            if not self._ff_is_hr(employee.sudo().user_id) or rec.employee_id == employee:
+                raise AccessError(self.env._('The manager approved this request; HR give the final approval.'))
+        else:
+            raise UserError(self.env._('Only requests waiting for an approval can be decided.'))
+        first = rec.state == 'submitted'
         rec.message_post(body=self.env._('%(decision)s in the mobile app by %(name)s.',
                                          decision=self.env._('Approved') if approve else self.env._('Rejected'),
                                          name=employee.name))
-        rec.activity_ids.unlink()
-        if 'ff.notification' in self.env and rec.employee_id:
-            title = self.env._('Regularisation Approved') if approve else self.env._('Regularisation Rejected')
-            body = self.env._('Your attendance regularisation for %(date)s was %(status)s by %(manager)s.',
-                              date=rec.date,
-                              status=self.env._('approved') if approve else self.env._('rejected'),
-                              manager=employee.name)
-            self.env['ff.notification'].sudo().ff_push(
-                title=title, body=body, kind='decision',
-                employee=rec.employee_id, record=rec
-            )
+        if approve and first:
+            rec._ff_to_hr()
+        else:
+            rec._ff_finish(approve, employee.user_id.id or False)
         return rec
 
     def action_reset_draft(self):

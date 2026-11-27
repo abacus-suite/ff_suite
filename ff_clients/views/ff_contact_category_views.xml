@@ -11,7 +11,6 @@
                 <field name="department_ids" widget="many2many_tags"/>
                 <field name="allow_orders"/>
                 <field name="show_in_app"/>
-                <field name="requires_approval"/>
                 <field name="partner_count"/>
             </list>
         </field>
@@ -37,7 +36,6 @@
                             <field name="category_type"/>
                             <field name="show_in_app"/>
                             <field name="allow_orders"/>
-                            <field name="requires_approval"/>
                         </group>
                         <group>
                             <field name="department_ids" widget="many2many_tags"
