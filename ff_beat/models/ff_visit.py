@@ -30,7 +30,9 @@ class FfVisit(models.Model):
         for visit in visits.sudo().filtered('beat_plan_id'):
             line = Line.search([
                 ('employee_id', '=', visit.employee_id.id), ('date', '=', visit.beat_plan_id.date),
-                ('partner_id', '=', visit.partner_id.id), ('visit_id', '=', False),
+                ('partner_id', '=', visit.partner_id.id),
+                # A call left unfinished gives way to the next one.
+                '|', ('visit_id', '=', False), ('visit_id.ff_unfinished', '=', True),
             ], limit=1)
             if line:
                 line.visit_id = visit

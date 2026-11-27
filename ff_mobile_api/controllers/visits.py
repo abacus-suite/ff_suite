@@ -139,7 +139,7 @@ class FieldForceVisitsApi(http.Controller):
             partner_visits = visits.filtered(lambda v, p=line.partner_id: v.partner_id == p)
             if partner_visits.filtered(lambda v: v.state == 'ongoing'):
                 status = 'ongoing'
-            elif partner_visits.filtered(lambda v: v.visit_type != 'offsite'):
+            elif partner_visits.filtered(lambda v: v.visit_type != 'offsite' and not v.ff_unfinished):
                 status = 'done'  # offsite visits are not counted as visited
             else:
                 status = 'cancelled' if line.cancelled else 'pending'
@@ -253,7 +253,7 @@ class FieldForceVisitsApi(http.Controller):
             p_visits = visits.filtered(lambda v, pid=p.id: v.partner_id.id == pid)
             if p_visits.filtered(lambda v: v.state == 'ongoing'):
                 status = 'Ongoing'
-            elif p_visits.filtered(lambda v: v.visit_type != 'offsite'):
+            elif p_visits.filtered(lambda v: v.visit_type != 'offsite' and not v.ff_unfinished):
                 status = 'Visited'
             else:
                 status = 'Cancelled' if line.cancelled else 'Pending'

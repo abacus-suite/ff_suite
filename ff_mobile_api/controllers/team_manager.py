@@ -120,7 +120,7 @@ def _visit_rows(env, person, start, end, planned_lines):
             continue  # the same outlet on two beats of one day is one visit
         planned.add(key)
         there = by_day.get(key) or ([line.visit_id] if line.visit_id else [])
-        onsite = [v for v in there if v.visit_type != 'offsite']
+        onsite = [v for v in there if v.visit_type != 'offsite' and not v.ff_unfinished]
         if is_distributor(line.partner_id):
             kind = 'Distributor Visit'
         else:
@@ -130,7 +130,7 @@ def _visit_rows(env, person, start, end, planned_lines):
                      'type': kind, 'visit_type': kind.lower() or None})
 
     for (partner_id, day), there in by_day.items():
-        if (partner_id, day) in planned or not any(v.visit_type != 'offsite' for v in there):
+        if (partner_id, day) in planned or not any(v.visit_type != 'offsite' and not v.ff_unfinished for v in there):
             continue
         partner = there[0].partner_id
         if not partner:

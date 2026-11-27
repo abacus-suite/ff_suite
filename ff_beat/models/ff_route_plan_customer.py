@@ -31,14 +31,16 @@ class FfRoutePlanCustomer(models.Model):
 
     _day_partner_uniq = models.Constraint('UNIQUE(day_id, partner_id)', 'A customer appears only once per planned day.')
 
-    @api.depends('selected', 'visit_id', 'visit_id.visit_type', 'cancelled', 'date')
+    @api.depends('selected', 'visit_id', 'visit_id.visit_type', 'visit_id.ff_unfinished', 'cancelled', 'date')
     def _compute_status(self):
         today = fields.Date.context_today(self)
         for line in self:
             if not line.selected:
                 line.status = 'skipped'
-            elif line.visit_id and getattr(line.visit_id, 'visit_type', 'onsite') != 'offsite':
-                # An offsite visit (not at the outlet) is not a visit to it for the day's count.
+            elif line.visit_id and getattr(line.visit_id, 'visit_type', 'onsite') != 'offsite' \
+                    and not line.visit_id.ff_unfinished:
+                # An offsite visit (not at the outlet), or one left with its task unfinished, is not a visit to it
+                # for the day's count.
                 line.status = 'visited'
             elif line.cancelled:
                 line.status = 'cancelled'
@@ -54,6 +56,7 @@ class FfRoutePlanCustomer(models.Model):
         # Lines counted as visited because of an offsite visit are put right too.
         if 'visit_type' in self.env['ff.visit']._fields:
             lines |= self.sudo().search([('status', '=', 'visited'), ('visit_id.visit_type', '=', 'offsite')])
+        lines |= self.sudo().search([('status', '=', 'visited'), ('visit_id.ff_unfinished', '=', True)])
         if lines:
             self.env.add_to_compute(self._fields['status'], lines)
             lines.flush_recordset(['status'])

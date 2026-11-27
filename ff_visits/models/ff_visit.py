@@ -74,6 +74,9 @@ class FfVisit(models.Model):
     offsite_reason = fields.Char()
     ff_offline = fields.Boolean(string='Recorded Offline', readonly=True,
                                 help='Checked in without network; synced later with the real times.')
+    ff_unfinished = fields.Boolean(
+        string='Task Not Finished', compute='_compute_ff_unfinished', store=True, index=True,
+        help='Checked out without finishing the task (with a reason). The customer does not count as visited.')
     purpose = fields.Selection(PURPOSES, string='Visit Purpose', index=True, tracking=True,
                                help='What the call was for. A client visit is written up with notes '
                                     'and a photo; a chiller update is counted and then photographed.')
@@ -223,6 +226,12 @@ class FfVisit(models.Model):
         if not today:
             raise UserError(self.env._('Check in at %s first.', partner.display_name))
         return today
+
+    @api.depends('note')
+    def _compute_ff_unfinished(self):
+        for visit in self:
+            # The note the app writes when somebody checks out without finishing.
+            visit.ff_unfinished = (visit.note or '').startswith('Left the task unfinished')
 
     def ff_check_out(self, data):
         self.ensure_one()
