@@ -64,10 +64,12 @@ class HrLeave(models.Model):
                 two_levels = leave.holiday_status_id.leave_validation_type == 'both'
                 signed = len(leave.approval_line_ids.filtered(lambda line: line.state == 'approved'))
                 if leave.state == 'confirm':
-                    leave.action_approve()
+                    # check_state=False: a "both" leave stops at the first approval; the system user's rights would
+                    # otherwise give both at once.
+                    leave.action_approve(check_state=False)
                 # With two levels, one signature is only the first: HR still give the second approval.
                 if leave.state == 'validate1' and not (two_levels and signed < 2):
-                    leave.action_validate()
+                    leave.action_approve()
             elif leave.state not in ('refuse', 'cancel'):
                 leave.action_refuse()
 

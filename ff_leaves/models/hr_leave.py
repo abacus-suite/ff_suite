@@ -73,9 +73,9 @@ class HrLeave(models.Model):
     def _constrains_sick_leave_attachment(self):
         self._check_sick_leave_attachment_mandatory()
 
-    def action_approve(self):
+    def action_approve(self, *args, **kwargs):
         self._check_sick_leave_attachment_mandatory()
-        return super().action_approve()
+        return super().action_approve(*args, **kwargs)
 
     def action_validate(self):
         self._check_sick_leave_attachment_mandatory()
@@ -504,9 +504,11 @@ class HrLeave(models.Model):
         # and Odoo refuses the second approval to anybody but an officer).
         leave = self.with_user(SUPERUSER_ID)
         if approve and second:
-            leave.action_validate()
-        elif approve:
             leave.action_approve()
+        elif approve:
+            # check_state=False: Odoo goes by the leave type ("both" stops at the first approval and waits for HR).
+            # Left to the system user's rights it would give both approvals at once.
+            leave.action_approve(check_state=False)
         else:
             leave.action_refuse()
             if reason:
