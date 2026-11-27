@@ -36,6 +36,9 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
   /// The beats ticked on the beat list screen: one or several.
   final Set<int> _picked = {};
 
+  /// The chosen beats are shown folded to one line, so the dates are in sight; the person may open them.
+  bool _showPicked = false;
+
   bool _multiple = false;
   final DateTime _today = DateUtils.dateOnly(DateTime.now());
   late DateTime _single = _today.add(const Duration(days: 1));
@@ -73,6 +76,7 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
         builder: (_) => _BeatListScreen(from: from, fromName: _nameOf(from), picked: _picked)));
     if (result == null || !mounted) return;
     setState(() {
+      _showPicked = false;
       _beats = result.$1;
       _picked
         ..clear()
@@ -244,6 +248,30 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
         ),
       );
 
+  /// "Selected beats (2)" with their names; a tap opens or folds the full cards.
+  Widget _pickedHeader() {
+    final names = [
+      for (final id in _picked)
+        if (_beat(id) != null)
+          [asText(_beat(id)!['code']), asText(_beat(id)!['name'])].whereType<String>().join(' · ')
+    ].join(', ');
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.border)),
+      child: ListTile(
+        onTap: () => setState(() => _showPicked = !_showPicked),
+        title: Text('Selected beats (${_picked.length})',
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+        subtitle: _showPicked
+            ? null
+            : Text(names,
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+        trailing: Icon(_showPicked ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.primary),
+      ),
+    );
+  }
+
   List<Widget> _dayChoice() {
     final dates = _dates;
     final lastAllowed = _lastAllowed;
@@ -386,9 +414,15 @@ class _AssignBeatScreenState extends State<AssignBeatScreen> {
               icon: const Icon(Icons.route_rounded),
               label: Text(_picked.isEmpty ? 'Choose beats' : 'Change beats'),
             ),
-            if (_picked.isNotEmpty) _heading('Selected beats (${_picked.length})'),
-            for (final id in _picked)
-              if (_beat(id) != null) _BeatCard(beat: _beat(id)!, on: true, onTap: () => _chooseBeats(_from!)),
+            if (_picked.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _pickedHeader(),
+              if (_showPicked) ...[
+                const SizedBox(height: 8),
+                for (final id in _picked)
+                  if (_beat(id) != null) _BeatCard(beat: _beat(id)!, on: true, onTap: () => _chooseBeats(_from!)),
+              ],
+            ],
           ],
           if (_picked.isNotEmpty) ..._dayChoice(),
         ],
