@@ -631,7 +631,7 @@ class _BeatOutletsScreenState extends State<BeatOutletsScreen> {
             await _load();
             if (_tab == 2) await _loadPlans();
           },
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+          child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
             _tabs(),
             if (_tab == 0) _info(),
             if (_tab == 2) ...[
@@ -993,7 +993,7 @@ class _EditBeatScreenState extends State<EditBeatScreen> {
           ),
         ),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         if (asText(b['region'] is Map ? (b['region'] as Map)['name'] : b['region']) != null) ...[
           _label('Region'),
           _field(asText(b['region'] is Map ? (b['region'] as Map)['name'] : b['region'])!, locked: true),

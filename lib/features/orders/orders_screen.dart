@@ -793,7 +793,7 @@ class _OrdersScreenState extends State<OrdersScreen> with WidgetsBindingObserver
               child: RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96),
                   children: [
                     if (_error != null) Text(_error!),
                     Padding(

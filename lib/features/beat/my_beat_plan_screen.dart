@@ -153,7 +153,7 @@ class _MyBeatPlanScreenState extends State<MyBeatPlanScreen> {
       body: RefreshIndicator(
         onRefresh: () => _myBeats ? _loadRoutes() : _loadMonth(),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             _viewSwitch(),
             const SizedBox(height: 10),
@@ -721,7 +721,7 @@ class _BeatDayScreenState extends State<BeatDayScreen> {
                 ),
               )
             : null,
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+        body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
           if (_beats.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
@@ -864,7 +864,7 @@ class _AddExistingBeatScreenState extends State<AddExistingBeatScreen> {
           ),
         ),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),

@@ -1321,7 +1321,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
               }
               return ListView.builder(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
               itemCount: rows.length + (_clients.length < _total ? 1 : 0),
               itemBuilder: (_, i) {
                 if (i >= rows.length) {

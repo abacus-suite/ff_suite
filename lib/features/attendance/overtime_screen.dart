@@ -141,7 +141,7 @@ class _OvertimeScreenState extends State<OvertimeScreen> {
             ),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 96), children: [
+        child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
           Card(
             child: Row(children: [
               IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left_rounded)),
@@ -397,7 +397,7 @@ class _OvertimeApprovalScreenState extends State<OvertimeApprovalScreen> {
               ? const Center(child: CircularProgressIndicator())
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.all(16), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     if (rows.isEmpty && _hrRows.isEmpty)
                       const EmptyView(icon: Icons.more_time_rounded, text: 'Nothing waiting for you'),
                     if (rows.isNotEmpty) ...[

@@ -119,7 +119,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
     return Scaffold(
       appBar: AppBar(title: Text('${widget.form['name']}')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (description != null)
             Padding(
@@ -155,7 +155,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
     };
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

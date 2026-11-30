@@ -329,6 +329,7 @@ class _PlanBeatScreenState extends State<PlanBeatScreen> {
                   ),
                   Expanded(
                     child: ListView.builder(
+                      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 96),
                       itemCount: shown.length,
                       itemBuilder: (context, i) {
                         final r = shown[i];
@@ -509,7 +510,7 @@ class _PlanBeatScreenState extends State<PlanBeatScreen> {
                   children: [
                     Expanded(
                       child: ListView(
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
                         children: [
                           if (_members.isNotEmpty)
                             Card(
@@ -1208,7 +1209,7 @@ class _PlannedDaysScreenState extends State<PlannedDaysScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
+                    padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.paddingOf(context).bottom + 96),
                     children: [
                       if (days.isEmpty)
                         const Padding(
@@ -1441,6 +1442,7 @@ class _BeatCustomerPickerState extends State<_BeatCustomerPicker> {
               child: shown.isEmpty
                   ? const EmptyView(icon: Icons.person_search_rounded, text: 'Nothing matches')
                   : ListView.builder(
+                      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 96),
                       itemCount: shown.length,
                       itemBuilder: (_, i) {
                         final c = shown[i];

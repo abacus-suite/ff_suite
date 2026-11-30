@@ -155,7 +155,7 @@ class _MyPendingScreenState extends State<MyPendingScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
                     children: [
                       Container(
                         padding: const EdgeInsets.all(16),

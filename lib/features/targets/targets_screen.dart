@@ -78,7 +78,7 @@ class _TargetsScreenState extends State<TargetsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+        padding: EdgeInsets.fromLTRB(12, 10, 12, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (me != null)
             Card(
@@ -151,7 +151,7 @@ class _TargetsScreenState extends State<TargetsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+        padding: EdgeInsets.fromLTRB(12, 10, 12, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           for (final t in targets)
             Card(
@@ -286,7 +286,7 @@ class _SplitTargetScreenState extends State<SplitTargetScreen> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           Card(
             color: const Color(0xFFE8EFFF),

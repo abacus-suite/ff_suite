@@ -452,7 +452,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> with SingleTicker
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (count == 0)
             const SectionCard(
@@ -520,7 +520,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> with SingleTicker
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (_pendingProblem != null)
             SectionCard(
@@ -630,7 +630,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> with SingleTicker
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           SectionCard(
             title: 'Collected this month',

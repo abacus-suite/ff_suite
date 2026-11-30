@@ -101,7 +101,7 @@ class _DemandDetailScreenState extends State<DemandDetailScreen> {
 
   Widget _section(String title, Widget child, {Widget? trailing}) => Container(
         margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         decoration: _card,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -647,7 +647,7 @@ class _DemandDetailScreenState extends State<DemandDetailScreen> {
             : RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
                   children: [
                     _hero(d),
                     const SizedBox(height: 14),

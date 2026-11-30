@@ -928,7 +928,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
         child: _loading
             ? const LoadingView()
             : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+                padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
                 children: [
                   if (_error != null) ErrorView(message: _error!, onRetry: _load),
                   if (kind == null) ...[
@@ -1065,7 +1065,7 @@ class _ApprovalDetailScreenState extends State<_ApprovalDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('Request details')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(

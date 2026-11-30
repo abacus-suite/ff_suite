@@ -130,7 +130,7 @@ class _AllowanceScreenState extends State<AllowanceScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             Card(
               child: Row(

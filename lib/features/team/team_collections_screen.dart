@@ -231,7 +231,7 @@ class _TeamCollectionsScreenState extends State<TeamCollectionsScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
                     children: [
                       _hero(),
                       const SizedBox(height: 14),

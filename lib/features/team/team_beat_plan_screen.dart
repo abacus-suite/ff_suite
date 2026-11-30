@@ -179,7 +179,7 @@ class _TeamBeatPlanScreenState extends State<TeamBeatPlanScreen> {
               ? const LoadingView()
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [

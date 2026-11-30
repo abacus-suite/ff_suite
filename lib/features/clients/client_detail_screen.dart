@@ -897,7 +897,7 @@ class _ClientDetailScreenState extends State<ClientDetailScreen> {
     // actions would only be dead buttons on its screen.
     final lead = c['category_type'] == 'lead';
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
       children: [
         if (c['approval_state'] == 'pending')
           const Card(

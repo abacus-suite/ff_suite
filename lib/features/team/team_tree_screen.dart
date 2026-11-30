@@ -191,7 +191,7 @@ class _TeamTreeScreenState extends State<TeamTreeScreen> {
         onRefresh: _load,
         child: ListView(
           // Room for the bottom bar that sits over the page, and the chat button above it.
-          padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 80),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             if (path.length > 1)
               SizedBox(

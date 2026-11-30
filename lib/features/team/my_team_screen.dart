@@ -122,7 +122,7 @@ class _MyTeamScreenState extends State<MyTeamScreen> {
               ? const LoadingView()
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 100), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [
@@ -672,7 +672,7 @@ class _ManagerEmployeeReportScreenState extends State<ManagerEmployeeReportScree
           ? ErrorView(message: _error!, onRetry: _load)
           : d == null
               ? const LoadingView()
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+              : ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                   // 1. Employee header & dates
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

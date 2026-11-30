@@ -405,7 +405,7 @@ class _CreateBeatScreenState extends State<CreateBeatScreen> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        padding: EdgeInsets.fromLTRB(20, 10, 20, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           // Day: a one-time beat only. A recurrent beat is planned on its weekdays, or on the days picked below.
           if (_schedule != 'recurrent') ...[
@@ -810,7 +810,7 @@ class _TerritoryPickerScreenState extends State<TerritoryPickerScreen> {
           Text('Search and pick one', style: TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),
@@ -996,7 +996,7 @@ class _ChooseOutletsScreenState extends State<ChooseOutletsScreen> {
           ),
         ),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         Row(children: [
           Expanded(
             child: TextField(

@@ -55,7 +55,7 @@ class EmployeeBoxScreen extends StatelessWidget {
       ),
       body: rows.isEmpty
           ? const Center(child: Text('No details for these dates.', style: TextStyle(color: AppColors.muted)))
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+          : ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
               if (kind == 'outlets') _count(),
               if (kind == 'bottles') _bottles() else for (final r in rows) _row(context, r),
             ]),

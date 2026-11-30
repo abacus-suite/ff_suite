@@ -162,7 +162,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             if (_error != null) Card(child: ErrorView(message: _error!, onRetry: _load)),
             if (data == null && _error == null)

@@ -527,7 +527,7 @@ class _PaymentRequestsScreenState extends State<PaymentRequestsScreen> {
           ? const LoadingView()
           : RefreshIndicator(
               onRefresh: _load,
-              child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 96), children: [
+              child: ListView(padding: EdgeInsets.fromLTRB(14, 8, 14, MediaQuery.paddingOf(context).bottom + 96), children: [
                 if (rows.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -807,7 +807,7 @@ class _PaymentRequestDetailScreenState extends State<PaymentRequestDetailScreen>
                     child: GradientButton(label: 'Submit tax invoice', busy: _busy, onPressed: _busy ? null : _submit),
                   ),
                 ),
-      body: ListView(padding: const EdgeInsets.all(14), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(14, 14, 14, MediaQuery.paddingOf(context).bottom + 96), children: [
         if (isRejected)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

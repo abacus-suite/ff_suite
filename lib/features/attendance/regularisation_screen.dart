@@ -77,7 +77,7 @@ class _RegularisationScreenState extends State<RegularisationScreen> {
         child: _loading
             ? const LoadingView()
             : ListView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+                padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96),
                 children: [
                   if (_error != null) Text(_error!),
                   if (_items.isEmpty && _error == null)
@@ -271,7 +271,7 @@ class _RegularisationFormState extends State<RegularisationForm> {
         actions: [IconButton(tooltip: 'Change the day', icon: const Icon(Icons.event_rounded), onPressed: _pickDate)],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           Container(
             padding: const EdgeInsets.all(14),

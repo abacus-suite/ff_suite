@@ -174,7 +174,7 @@ class _ReportChartViewState extends State<ReportChartView> {
     if (_kind == ChartKind.bar && groups.length > 15) groups = groups.take(15).toList();
     final total = groups.fold<double>(0, (s, g) => s + g.$3);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 96),
       children: [
         Wrap(
           spacing: 6,
@@ -511,7 +511,7 @@ class _ReportPivotViewState extends State<ReportPivotView> {
       ],
     );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 96),
       children: [
         Wrap(
           spacing: 6,
@@ -652,7 +652,7 @@ class _ReportCalendarViewState extends State<ReportCalendarView> {
         orElse: () => widget.columns.firstWhere((c) => c['key'] == 'customer', orElse: () => widget.columns.first));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 96),
       children: [
         Card(
           child: Padding(

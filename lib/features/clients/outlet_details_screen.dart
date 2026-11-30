@@ -118,7 +118,7 @@ class OutletDetailsScreen extends StatelessWidget {
           Text('View only – cannot be edited here', style: TextStyle(fontSize: 11.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
         ]),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 6, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         _Section(title: 'Outlet', rows: [
           ('Status', _statusNames['${ob['status']}'] ?? _status),
           ('Category', _option(ob['outlet_category']) ?? _first(c, ['category', 'category_name'])),

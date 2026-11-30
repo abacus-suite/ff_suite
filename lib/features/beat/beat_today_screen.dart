@@ -243,7 +243,7 @@ class _BeatTodayScreenState extends State<BeatTodayScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             if (_loading) const LinearProgressIndicator(),
             if (_error != null && _data == null) ErrorView(message: _error!, onRetry: _load),

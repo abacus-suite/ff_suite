@@ -237,7 +237,7 @@ class _StockCountScreenState extends State<StockCountScreen> {
                 : _shown.isEmpty && !_loading
                     ? const EmptyView(icon: Icons.inventory_2_outlined, text: 'No products match')
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                        padding: EdgeInsets.fromLTRB(12, 4, 12, MediaQuery.paddingOf(context).bottom + 96),
                         itemCount: _shown.length,
                         itemBuilder: (_, i) => _productCard(_shown[i]),
                       ),

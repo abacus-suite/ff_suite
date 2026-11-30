@@ -64,7 +64,7 @@ class _OlaScreenState extends State<OlaScreen> {
               ? const LoadingView()
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     Row(children: [
                       IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left_rounded)),
                       Expanded(

@@ -521,7 +521,7 @@ class _DistributorOrdersScreenState extends State<DistributorOrdersScreen> with 
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.only(bottom: 28),
+                    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 96),
                     children: [
                       if (_loading) const LoadingBar(),
                       _summary(),

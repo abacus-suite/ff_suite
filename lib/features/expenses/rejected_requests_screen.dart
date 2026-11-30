@@ -104,7 +104,7 @@ class _RejectedRequestsScreenState extends State<RejectedRequestsScreen> {
               ? const EmptyView(icon: Icons.thumb_up_alt_outlined, text: 'Nothing was rejected this month.')
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     for (final r in rows)
                       Card(
                         margin: const EdgeInsets.only(bottom: 10),

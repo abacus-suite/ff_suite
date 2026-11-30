@@ -222,7 +222,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96),
                 children: [
                   if (_error != null) ErrorView(message: _error!, onRetry: _load),
                   if (_rows.isEmpty && _error == null)

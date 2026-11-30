@@ -94,7 +94,7 @@ class _Frame extends StatelessWidget {
           ? null
           : SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 14), child: bottom)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (step != null)
             Padding(
@@ -332,7 +332,7 @@ class _EventsScreenState extends State<EventsScreen> {
               ? const LoadingView()
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
+                  child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                     if (events.isEmpty)
                       const Padding(
                           padding: EdgeInsets.all(40),

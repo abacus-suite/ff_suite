@@ -202,7 +202,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
                     children: [
                       _hero(summary),
                       if (_next != null) ...[const SizedBox(height: 12), _nextBanner(_next!)],
@@ -924,7 +924,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('Leave Request')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           _card(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -250,7 +250,7 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
               child: Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -297,7 +297,7 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+                      padding: EdgeInsets.fromLTRB(12, 10, 12, MediaQuery.paddingOf(context).bottom + 96),
                       children: [
                         // First the contacts and what each owes; a contact opens its invoices.
                         if (widget.partnerId == null)
@@ -310,7 +310,7 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
                                         partnerId: (c['customer'] as Map)['id'] as int,
                                         partnerName: '${(c['customer'] as Map)['name']}'))),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(12),
+                                  padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96),
                                   child: Row(children: [
                                     Container(
                                       width: 4,
@@ -376,7 +376,7 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
                                   builder: (_) => InvoiceDetailScreen(
                                   id: inv['id'] as int, number: '${inv['number']}', source: '${inv['source'] ?? 'move'}'))),
                               child: Padding(
-                                padding: const EdgeInsets.all(12),
+                                padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96),
                                 child: Row(
                                   children: [
                                     Container(
@@ -591,7 +591,7 @@ class _StatementScreenState extends State<StatementScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 96),
                 children: [
                   Card(
                     child: Padding(
@@ -754,7 +754,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           ? ErrorView(message: _error!, onRetry: _load)
           : d == null
               ? const Center(child: CircularProgressIndicator())
-              : ListView(padding: const EdgeInsets.all(12), children: [
+              : ListView(padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96), children: [
                   box([
                     Text('${(d['customer'] as Map)['name']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                     if ((d['billed_to'] as Map)['id'] != (d['customer'] as Map)['id'])

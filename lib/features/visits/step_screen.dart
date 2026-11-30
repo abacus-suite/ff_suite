@@ -120,7 +120,7 @@ class _StepScreenState extends State<StepScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.paddingOf(context).bottom + 96),
         children: [
           if (step['instruction'] != null)
             Card(

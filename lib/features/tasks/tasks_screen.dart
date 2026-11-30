@@ -282,7 +282,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (_choosingOnly) {
       return Scaffold(
         appBar: AppBar(title: const Text('Assign')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
+        body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(2, 0, 2, 14),
             child: Text('Choose what to assign to your team', style: TextStyle(color: AppColors.muted, fontSize: 13.5)),
@@ -348,7 +348,7 @@ class _TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                             Center(child: Text('No tasks here', style: TextStyle(color: AppColors.muted))),
                           ])
                         : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 90),
+                            padding: EdgeInsets.fromLTRB(0, 0, 0, MediaQuery.paddingOf(context).bottom + 96),
                             itemCount: tasks.length,
                             itemBuilder: (context, i) => _TaskTile(
                               task: tasks[i],
@@ -568,7 +568,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Task')),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96),
           children: [
             Card(
               child: Padding(

@@ -127,7 +127,7 @@ class _EmployeeVisitsScreenState extends State<EmployeeVisitsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: _header('Visits', widget.name, widget.rangeText)),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         _twoColumns([
           count('beat', Icons.event_note_rounded, AppColors.primary, 'Beat Route'),
           count('distributor', Icons.local_shipping_rounded, AppColors.warning, 'Distributor Visit'),
@@ -277,7 +277,7 @@ class _EmployeeTasksScreenState extends State<EmployeeTasksScreen> {
           ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
           : tasks == null
               ? const LoadingView()
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+              : ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
                   _twoColumns([
                     for (final (i, e) in groups.entries.indexed)
                       _summaryBox(i.isEven ? Icons.payments_rounded : Icons.check_circle_rounded, i.isEven ? AppColors.success : AppColors.primary, e.key,
@@ -373,7 +373,7 @@ class DaysTableScreen extends StatelessWidget {
     const cell = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700);
     return Scaffold(
       appBar: AppBar(title: _header(title, name, '$rangeText · ${rows.length} day${rows.length == 1 ? '' : 's'}')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         if (rows.isEmpty)
           const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('Nothing in these dates.', style: TextStyle(color: AppColors.muted)))),
         if (rows.isNotEmpty)
@@ -473,7 +473,7 @@ class _LateDaysScreenState extends State<LateDaysScreen> {
     final rows = [...widget.days]..sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
     return Scaffold(
       appBar: AppBar(title: _header('Late days', widget.name, '${widget.rangeText} \u00B7 ${rows.length} day${rows.length == 1 ? '' : 's'}')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.paddingOf(context).bottom + 96), children: [
         if (rows.isEmpty)
           const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No late days.', style: TextStyle(color: AppColors.muted)))),
         for (final d in rows)

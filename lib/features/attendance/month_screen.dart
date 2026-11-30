@@ -114,7 +114,7 @@ class _MonthScreenState extends State<MonthScreen> {
     final summary = (data['summary'] as Map).cast<String, dynamic>();
     final leading = DateTime(_month.year, _month.month, 1).weekday - 1; // Monday first
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, MediaQuery.paddingOf(context).bottom + 96),
       children: [
         Row(
           children: const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
